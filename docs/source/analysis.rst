@@ -150,17 +150,17 @@ work for both networks.
 
 For other species, :func:`~skm_tools.annotations.mercator_gene_sets` reads a Mercator4 result
 file into MapMan gene sets (bin -> genes, each gene also in the parent bins of its bins), e.g. for
-an enrichment analysis with `gseapy <https://gseapy.readthedocs.io>`_:
+an enrichment analysis with :func:`~skm_tools.annotations.gene_set_enrichment` (one-sided
+hypergeometric test against a background, Benjamini-Hochberg FDR over the sets tested):
 
 .. code-block:: python
 
-   import gseapy
-   from skm_tools.annotations import mercator_gene_sets
+   from skm_tools.annotations import gene_set_enrichment, mercator_gene_sets
 
    # bins of levels 1-3 with at least 5 genes; Mercator ids are lower-case protein ids
    sets = mercator_gene_sets("parm_Mercator4v7_results.txt", levels=[1, 2, 3], min_size=5,
                              exclude_bins=["35", "50"], id_to_gene=lambda i: i.split(".t")[0])
-   result = gseapy.enrich(gene_list=genes, gene_sets=sets, background=all_genes, outdir=None).results
+   result = gene_set_enrichment(genes, sets, background=all_genes)   # set, overlap, p, padj, genes, ...
 
 For Arabidopsis, :func:`~skm_tools.annotations.read_plantgsea` reads a `PlantGSEA
 <http://structuralbiology.cau.edu.cn/PlantGSEA/>`_ download (GO, literature signatures, KEGG,
@@ -172,6 +172,29 @@ into gene sets; PSS pathways as gene sets come from :func:`~skm_tools.pss.pathwa
    from skm_tools.annotations import plantgsea_gene_sets
 
    sets = plantgsea_gene_sets("Ara.DetailInfo_2026-10-28.txt", sources=["GO_BP", "Literature"], min_size=10)
+
+Genomic positions: variants to genes
+====================================
+
+To put variants such as GWAS SNPs on a translated network, link them to genes first.
+:func:`~skm_tools.genomics.read_gff_genes` reads the genes of a GFF3 file with their CDS and
+exons, and :func:`~skm_tools.genomics.variants_to_genes` links each variant to every gene it lies
+in or near: ``CDS``, ``UTR`` or ``intron`` of a gene, in its ``promoter`` window (strand-aware,
+2 kb by default), or the ``nearby`` gene(s) for a variant in no gene. One row per variant x gene,
+with distances to the gene and its TSS; ``isPrimary`` marks the best link of each variant.
+:func:`~skm_tools.genomics.variant_gene_summary` then gives one row per gene (its best variant and
+all its variants), ready for :func:`~skm_tools.experimental_data.add_node_data`:
+
+.. code-block:: python
+
+   import pandas as pd
+   from skm_tools.genomics import read_gff_genes, variants_to_genes, variant_gene_summary
+
+   genes = read_gff_genes("Prunus_armeniaca_Marouch_n14.gff3.gz", chrom_prefix="chr")
+   gwas = pd.read_csv("gwas_hits.csv")                  # SNP_ID, chr, pos, Trait, log10P
+   links = variants_to_genes(gwas, genes).merge(gwas[["SNP_ID", "Trait", "log10P"]], on="SNP_ID")
+   per_gene = variant_gene_summary(links, "log10P", label_col="Trait")
+   add_node_data(ckn_apricot, per_gene, match_attribute="translation", prefix="gwas ")
 
 Minimum cuts
 ============

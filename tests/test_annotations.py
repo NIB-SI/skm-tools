@@ -110,3 +110,18 @@ def test_plantgsea(tmp_path):
     assert plantgsea_gene_sets(f) == {"SET_A": ["AT1G01010", "AT1G01020"], "SET_B": ["AT2G01010"]}
     assert plantgsea_gene_sets(f, sources="GO_BP") == {"SET_B": ["AT2G01010"]}
     assert plantgsea_gene_sets(f, min_size=2) == {"SET_A": ["AT1G01010", "AT1G01020"]}
+
+
+def test_gene_set_enrichment():
+    import pytest
+    from skm_tools.annotations import gene_set_enrichment
+    from skm_tools.stats import hypergeom_sf
+    bg = [f"g{i}" for i in range(100)]
+    sets = {"A": bg[:10], "B": bg[50:60] + ["not_in_background"], "C": bg[90:]}
+    res = gene_set_enrichment(bg[:5] + ["g55", "outside"], sets, bg).set_index("set")
+    assert list(res.index) == ["A", "B"]                      # C: no overlap, not tested
+    assert res.loc["B", "set_size"] == 10                     # restricted to the background
+    assert res.loc["A", "list_size"] == 6                     # "outside" dropped
+    assert res.loc["A", "p"] == pytest.approx(hypergeom_sf(5, 100, 10, 6))
+    assert res.loc["A", "genes"] == bg[:5]
+    assert gene_set_enrichment([], sets, bg).empty
