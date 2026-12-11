@@ -14,6 +14,10 @@ Versions are tagged `v<version>`. The `publication` branch is skm-tools as used 
   GWAS SNPs, 797 links).
 - `annotations.gene_set_enrichment`: over-representation of gene sets (e.g. from
   `mercator_gene_sets`) in a gene list against a background, without gseapy.
+- New tutorial `tutorial-gwas.ipynb`: the published apricot GWAS of Serrie et al. 2025 on CKN
+  (SNPs to genes, per-gene summaries, MapMan enrichment, translation to apricot, subnetworks per
+  trait). Its small inputs are in `tutorials/serrie2025/` (the paper's hit table, a trimmed
+  Marouch n14 annotation, the Mercator bins).
 
 - `simplify_pss` keeps the attributes of merged edges per reaction: lists aligned with
   `reaction_id` (`reaction_type`, roles, `evidence_sentence`, `influence_sbo`, ...), on every

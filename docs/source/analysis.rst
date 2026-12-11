@@ -176,7 +176,8 @@ into gene sets; PSS pathways as gene sets come from :func:`~skm_tools.pss.pathwa
 Genomic positions: variants to genes
 ====================================
 
-To put variants such as GWAS SNPs on a translated network, link them to genes first.
+To put variants such as GWAS SNPs on a translated network, link them to genes first (worked
+example: the GWAS tutorial).
 :func:`~skm_tools.genomics.read_gff_genes` reads the genes of a GFF3 file with their CDS and
 exons, and :func:`~skm_tools.genomics.variants_to_genes` links each variant to every gene it lies
 in or near: ``CDS``, ``UTR`` or ``intron`` of a gene, in its ``promoter`` window (strand-aware,
