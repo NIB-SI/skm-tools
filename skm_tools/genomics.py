@@ -254,7 +254,8 @@ def variant_gene_summary(links, score_col, id_col="SNP_ID", gene_col="geneID", l
     pandas.DataFrame
         Indexed by gene: ``max_<score_col>``, ``best_variant``, the best row's ``class``,
         ``distanceToGene`` and ``distanceToTSS`` (if present) as ``best_<column>``,
-        ``n_variants``, ``variants`` (sorted list), and with ``label_col``: ``best_<label_col>`` and
+        ``n_variants``, ``variants`` (sorted list), ``classes`` (all link classes of the gene, best
+        first; if ``class`` is present), and with ``label_col``: ``best_<label_col>`` and
         ``<label_col>s`` (sorted list).
 
     Examples
@@ -276,6 +277,9 @@ def variant_gene_summary(links, score_col, id_col="SNP_ID", gene_col="geneID", l
             out[f"best_{col}"] = best[col]
     out["n_variants"] = by_gene[id_col].nunique()
     out["variants"] = by_gene[id_col].agg(lambda s: sorted(set(s)))
+    if "class" in links:
+        rank = {c: r for r, c in enumerate(CLASS_ORDER)}
+        out["classes"] = by_gene["class"].agg(lambda s: sorted(set(s), key=lambda c: rank.get(c, len(rank))))
     if label_col:
         out[f"{label_col}s"] = by_gene[label_col].agg(lambda s: sorted(set(s)))
     out.index.name = gene_col

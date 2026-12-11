@@ -112,6 +112,7 @@ def test_variant_gene_summary_with_label():
     s = variant_gene_summary(links, "log10P", label_col="Trait").loc["g1"]
     assert (s["max_log10P"], s["best_variant"], s["best_Trait"], s["best_class"]) == (6.0, "a", "T2", "CDS")
     assert s["variants"] == ["a", "b"] and s["Traits"] == ["T1", "T2"] and s["n_variants"] == 2
+    assert s["classes"] == ["CDS", "intron"]
 
 
 def test_neighbour_fraction_per_chromosome():
