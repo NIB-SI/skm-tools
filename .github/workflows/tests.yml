@@ -44,7 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        notebook: [tutorial-pss, tutorial-ckn, tutorial-heatmaps, tutorial-gwas]
+        notebook: [tutorial-pss, tutorial-ckn, tutorial-translation, tutorial-heatmaps, tutorial-gwas]
     steps:
       - uses: actions/checkout@v4
 

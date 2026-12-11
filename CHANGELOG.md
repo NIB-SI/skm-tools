@@ -18,6 +18,9 @@ Versions are tagged `v<version>`. The `publication` branch is skm-tools as used 
   (SNPs to genes, per-gene summaries, MapMan enrichment, translation to apricot, subnetworks per
   trait). Its small inputs are in `tutorials/serrie2025/` (the paper's hit table, a trimmed
   Marouch n14 annotation, the Mercator bins).
+- New tutorial `tutorial-translation.ipynb`: translation tables, a translated part of CKN, homology
+  edges (left out of path searches, added back for display) and data of the other species on the
+  translated network. The potato translation section of `tutorial-ckn.ipynb` moved there.
 
 - `simplify_pss` keeps the attributes of merged edges per reaction: lists aligned with
   `reaction_id` (`reaction_type`, roles, `evidence_sentence`, `influence_sbo`, ...), on every
