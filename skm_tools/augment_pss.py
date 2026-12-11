@@ -14,8 +14,6 @@ with the CKN edges that touch its genes shows which PSS genes CKN connects that 
 The PSS network and CKN must use the same node ids: use the PSS gene network of Arabidopsis
 (:func:`skm_tools.pss.pss_gene_network_to_networkx`, ``species="ath"``), whose nodes are
 Arabidopsis gene ids, as in CKN.
-
-Contributed by Vid Modic.
 '''
 
 import logging

@@ -91,7 +91,7 @@ in the graph count, so filter the ranks first if needed.
 Augmenting PSS with CKN
 =======================
 
-:mod:`skm_tools.augment_pss` (by Vid Modic) adds to PSS the CKN interactions around its genes, and
+:mod:`skm_tools.augment_pss` adds to PSS the CKN interactions around its genes, and
 lists what they add: which PSS genes CKN connects that PSS doesn't. Use the PSS gene network of
 Arabidopsis, whose nodes are gene ids, as in CKN.
 
