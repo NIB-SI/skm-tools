@@ -85,3 +85,7 @@ their edges). Nodes without a gene id (complexes, metabolites, processes, nodes 
 species) are copied as they are. The translations of one Arabidopsis gene, and the genes of different
 Arabidopsis genes with the same translation, are linked by homology edges (``type`` and
 ``interaction`` ``homology``, ``directed`` False).
+
+The :doc:`translation tutorial <tutorials/tutorial-translation>` works through an example: the
+translation table, a translated part of CKN, homology edges and path searches, and data of the
+other species on the translated network.
