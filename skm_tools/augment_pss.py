@@ -73,7 +73,7 @@ def _undirected_neighbours(g, n):
 # Building
 # ---------------------------------------------------------------------------
 
-def build_augmented_pss(pss, ckn, between_added=True):
+def build_augmented_pss(pss, ckn, between_added=False):
     '''PSS plus the CKN nodes and edges that touch it.
 
     A CKN edge u -> v is added if
@@ -81,7 +81,9 @@ def build_augmented_pss(pss, ckn, between_added=True):
     - u or v is a PSS node, unless both are and PSS has an edge between them (in either
       direction): PSS edges are never replaced or duplicated by CKN edges;
     - with `between_added`, also if u and v are both CKN nodes added by the rule above (so
-      the CKN connections among the new nodes are kept too).
+      the CKN connections among the new nodes are kept too). Off by default: on the full CKN
+      these are most of the added edges, and the PSS pairs that CKN connects (directly or
+      through one CKN node) don't depend on them.
 
     Every node and edge gets an ``origin`` attribute, ``"PSS"`` or ``"CKN"``, and a ``step``:
     ``"input"`` (from PSS), ``"step1"`` (CKN, touching a PSS node) or ``"step1+step2"``
@@ -96,7 +98,7 @@ def build_augmented_pss(pss, ckn, between_added=True):
     ckn : networkx.DiGraph or networkx.MultiDiGraph
         CKN (e.g. :func:`skm_tools.ckn.ckn_to_networkx`, filtered as needed). Not changed.
     between_added : bool
-        Also add the CKN edges between added CKN nodes (default True).
+        Also add the CKN edges between added CKN nodes (default False).
 
     Returns
     -------

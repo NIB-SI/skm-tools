@@ -96,8 +96,8 @@ lists what they add: which PSS genes CKN connects that PSS doesn't. Use the PSS 
 Arabidopsis, whose nodes are gene ids, as in CKN.
 
 :func:`~skm_tools.augment_pss.build_augmented_pss` adds the CKN edges that touch a PSS node (but
-not between two PSS nodes that PSS already links, in either direction), and the CKN edges among the
-CKN nodes they bring in (``between_added=False``: not those). Every node and edge gets an
+not between two PSS nodes that PSS already links, in either direction), and with
+``between_added=True`` also the CKN edges among the CKN nodes they bring in. Every node and edge gets an
 ``origin``, ``"PSS"`` or ``"CKN"``. Then :func:`~skm_tools.augment_pss.find_new_direct_edges` lists
 the PSS node pairs with a CKN edge but no PSS edge, and
 :func:`~skm_tools.augment_pss.find_new_intermediate_pairs` those connected through one CKN node,

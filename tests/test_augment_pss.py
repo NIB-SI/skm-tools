@@ -35,7 +35,7 @@ def _ckn():
 
 @pytest.fixture
 def augmented():
-    return ap.build_augmented_pss(_pss(), _ckn())
+    return ap.build_augmented_pss(_pss(), _ckn(), between_added=True)
 
 
 def _edges(g, origin):
@@ -65,9 +65,10 @@ def test_build_steps(augmented):
     assert augmented.nodes["X"]["step"] == "step1" and augmented.nodes["A"]["step"] == "input"
 
 
-def test_build_without_edges_between_added_nodes():
-    g = ap.build_augmented_pss(_pss(), _ckn(), between_added=False)
+def test_build_without_edges_between_added_nodes_by_default():
+    g = ap.build_augmented_pss(_pss(), _ckn())
     assert ("X", "Y") not in _edges(g, "CKN")
+    assert _edges(g, "CKN") == _edges(ap.build_augmented_pss(_pss(), _ckn(), between_added=True), "CKN") - {("X", "Y")}
 
 
 def test_build_leaves_the_inputs_unchanged():
