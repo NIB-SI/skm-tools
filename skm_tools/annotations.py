@@ -186,3 +186,65 @@ def plantgsea_gene_sets(path, sources=None, min_size=1, max_size=None):
         df = df[df.source.isin(as_list(sources))]
     return {r.set: sorted(set(r.genes)) for r in df.itertuples()
             if len(set(r.genes)) >= min_size and (max_size is None or len(set(r.genes)) <= max_size)}
+
+
+def gene_set_enrichment(genes, gene_sets, background, min_overlap=1):
+    '''Over-representation of gene sets in a gene list: one-sided hypergeometric test against a
+    background, Benjamini-Hochberg FDR over the sets tested.
+
+    Genes and sets are restricted to the background first (the genes that could have been in
+    the list), so the test asks: are the set's background genes over-represented in the list?
+
+    Parameters
+    ----------
+    genes : iterable of str
+        The gene list, e.g. genes near GWAS SNPs.
+    gene_sets : dict
+        Set name -> genes, e.g. from :func:`mercator_gene_sets` or :func:`plantgsea_gene_sets`.
+    background : iterable of str
+        All genes that could have been in the list, e.g. all genes of the genome, or only those
+        on a network.
+    min_overlap : int
+        Sets with fewer list genes are not tested (and not counted in the FDR).
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per tested set, by ``padj``: ``set``, ``overlap`` (list genes in the set),
+        ``set_size`` (set genes in the background), ``list_size``, ``background_size``,
+        ``odds_ratio`` (with 0.5 added to every cell), ``p``, ``padj`` and ``genes`` (the list
+        genes in the set, sorted).
+
+    Examples
+    --------
+    >>> sets = {"A": ["g1", "g2", "g3"], "B": ["g4", "g5", "g6", "g7"]}
+    >>> bg = [f"g{i}" for i in range(1, 21)]
+    >>> gene_set_enrichment(["g1", "g2", "g3", "g4"], sets, bg)[["set", "overlap", "padj"]].round(4)
+      set  overlap    padj
+    0   A        3  0.0070
+    1   B        1  0.6244
+    '''
+    import pandas as pd
+    from .stats import bh_fdr, hypergeom_sf
+
+    background = set(background)
+    hits = set(genes) & background
+    n_bg, n_list = len(background), len(hits)
+    rows = []
+    for name, members in gene_sets.items():
+        members = set(members) & background
+        overlap = hits & members
+        if len(overlap) < min_overlap:
+            continue
+        k, n_set = len(overlap), len(members)
+        a, b = k + 0.5, n_set - k + 0.5
+        c, d = n_list - k + 0.5, n_bg - n_set - n_list + k + 0.5
+        rows.append({"set": name, "overlap": k, "set_size": n_set, "list_size": n_list,
+                     "background_size": n_bg, "odds_ratio": (a * d) / (b * c),
+                     "p": hypergeom_sf(k, n_bg, n_set, n_list), "genes": sorted(overlap)})
+    cols = ["set", "overlap", "set_size", "list_size", "background_size", "odds_ratio", "p", "padj", "genes"]
+    if not rows:
+        return pd.DataFrame(columns=cols)
+    res = pd.DataFrame(rows)
+    res["padj"] = bh_fdr(res["p"].to_numpy())
+    return res[cols].sort_values(["padj", "p", "set"], kind="stable").reset_index(drop=True)

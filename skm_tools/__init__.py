@@ -20,6 +20,7 @@ except PackageNotFoundError:  # not installed, e.g. run from the source folder
 import skm_tools.pss
 import skm_tools.ckn
 import skm_tools.annotations
+import skm_tools.genomics
 import skm_tools.paths
 import skm_tools.neighbors
 import skm_tools.experimental_data

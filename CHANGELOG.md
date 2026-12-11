@@ -5,6 +5,16 @@ Versions are tagged `v<version>`. The `publication` branch is skm-tools as used 
 
 ## Unreleased
 
+- New module `skm_tools.genomics`: variants (e.g. GWAS SNPs) to genes of a GFF3 annotation, pure
+  pandas. `read_gff_genes` (genes with their CDS and exons, via the transcripts),
+  `variants_to_genes` (one row per variant x gene: CDS / UTR / intron / promoter / nearby, distances
+  to gene and TSS, primary link per variant, blocks of consecutive variants), `variant_gene_summary`
+  (one row per gene) and `neighbour_fraction` (share of flagged neighbours along a chromosome).
+  `variants_to_genes` reproduces, row for row, the GenomicRanges script it replaces (683 apricot
+  GWAS SNPs, 797 links).
+- `annotations.gene_set_enrichment`: over-representation of gene sets (e.g. from
+  `mercator_gene_sets`) in a gene list against a background, without gseapy.
+
 - `simplify_pss` keeps the attributes of merged edges per reaction: lists aligned with
   `reaction_id` (`reaction_type`, roles, `evidence_sentence`, `influence_sbo`, ...), on every
   edge of the result. `interaction`, `directed` and `rank` keep one value. Before, merged edges
