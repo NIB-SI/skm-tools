@@ -1102,3 +1102,17 @@ def test_download_pss_selection(tmp_path):
     assert mock_dl.call_args[0][0] == ("http://localhost:5000/downloads/pss/public/live/tabularqual/"
                                        "model-with-model-fixes?reactions=rx1%7Crx2")
     assert fake.extra == {"reactions": ["rx1", "rx2"]}
+
+
+def test_node_genes(caplog):
+    from skm_tools.pss import node_genes
+    g = nx.MultiDiGraph()
+    g.add_node("PYL[fc00313]", display_label="PYL", ath_homologues=["AT1", "AT2"], stu_homologues=["S1"])
+    g.add_node("ABA", display_label="ABA", ath_homologues=None)
+    g.add_node("PP2C[fc00286]", display_label="PP2C", ath_homologues=["AT3"])
+    df = node_genes(g, ["PP2C[fc00286]", "PYL[fc00313]", "ABA", "nope"])
+    assert df.values.tolist() == [["PP2C[fc00286]", "PP2C", "AT3"], ["PYL[fc00313]", "PYL", "AT1"],
+                                  ["PYL[fc00313]", "PYL", "AT2"]]
+    assert "nope" in caplog.text
+    assert node_genes(g, species="stu")["gene"].tolist() == ["S1"]
+    assert list(node_genes(g, "ABA").columns) == ["node", "display_label", "gene"]

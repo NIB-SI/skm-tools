@@ -998,6 +998,40 @@ def metabolite_enzymes(g):
             .drop_duplicates().reset_index(drop=True))
 
 
+def node_genes(g, nodes=None, species="ath"):
+    '''The genes of PSS nodes (functional clusters), one row per node and gene.
+
+    Parameters
+    ----------
+    g : networkx.Graph
+        PSS interaction network (or reaction graph): the genes are in ``<species>_homologues``.
+    nodes : node or iterable of nodes, optional
+        Default: every node. Nodes not in `g` are left out, with a warning; nodes without
+        genes of `species` (metabolites, complexes, ...) have no rows.
+    species : str
+        Species code (default ``"ath"``).
+
+    Returns
+    -------
+    pandas.DataFrame
+        Columns ``node``, ``display_label``, ``gene``, in the order of `nodes`.
+
+    Examples
+    --------
+    >>> import networkx as nx
+    >>> g = nx.MultiDiGraph()
+    >>> g.add_node("PYL[fc00313]", display_label="PYL", ath_homologues=["AT4G17870", "AT5G46790"])
+    >>> g.add_node("ABA", display_label="ABA", ath_homologues=None)
+    >>> node_genes(g)["gene"].tolist()
+    ['AT4G17870', 'AT5G46790']
+    '''
+    nodes = list(g) if nodes is None else resolve_nodes(g, nodes)[0]
+    attribute = f"{species}_homologues"
+    rows = [(n, g.nodes[n].get("display_label"), gene)
+            for n in nodes for gene in as_list(g.nodes[n].get(attribute)) or []]
+    return pd.DataFrame(rows, columns=["node", "display_label", "gene"])
+
+
 def pathway_gene_sets(g, attribute="all_pathways", genes_only=True):
     '''PSS pathways as node sets, e.g. for an enrichment analysis.
 

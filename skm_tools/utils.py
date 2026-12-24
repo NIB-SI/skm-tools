@@ -115,6 +115,47 @@ def resolve_nodes(g, nodes, what="nodes"):
     return found, missing
 
 
+def has_value(d, attribute, values):
+    '''Whether node (or edge) data `d` has one of `values` in `attribute` (a value or a list).'''
+    have = d.get(attribute)
+    if have is None:
+        return False
+    have = have if isinstance(have, (list, tuple, set)) else [have]
+    return any(v in have for v in as_list(values))
+
+
+def find_nodes(g, **attributes):
+    '''Nodes whose attributes have the given values.
+
+    A list attribute (e.g. ``all_pathways``) matches if it contains the value; a list of values
+    matches any of them. Several attributes must all match.
+
+    Parameters
+    ----------
+    g : networkx.Graph
+    **attributes
+        Attribute name -> value or list of values.
+
+    Returns
+    -------
+    list
+        Matching nodes, in graph order.
+
+    Examples
+    --------
+    >>> import networkx as nx
+    >>> g = nx.Graph()
+    >>> g.add_node("PP2C[fc00286]", display_label="PP2C", all_pathways=["ABA", "MAPK"])
+    >>> g.add_node("PYL[fc00313]", display_label="PYL", all_pathways=["ABA"])
+    >>> find_nodes(g, display_label="PP2C")
+    ['PP2C[fc00286]']
+    >>> find_nodes(g, all_pathways="ABA")
+    ['PP2C[fc00286]', 'PYL[fc00313]']
+    '''
+    return [n for n, d in g.nodes(data=True)
+            if all(has_value(d, a, v) for a, v in attributes.items())]
+
+
 def remove_isolate_nodes(g):
     '''Remove nodes without edges from `g`, in place.
 

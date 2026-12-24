@@ -116,3 +116,16 @@ def test_download_if_missing_warns_for_another_url(tmp_path, caplog):
     dl.assert_not_called()
     assert [r.levelname for r in caplog.records] == ["WARNING"]
     assert "http://localhost:5000/f" in caplog.text
+
+
+def test_find_nodes():
+    import networkx as nx
+    from skm_tools.utils import find_nodes
+    g = nx.Graph()
+    g.add_node("a", node_type="PlantCoding", all_pathways=["ABA", "JA"])
+    g.add_node("b", node_type="Metabolite", all_pathways=None)
+    g.add_node("c", node_type="PlantCoding", all_pathways="JA")
+    assert find_nodes(g, all_pathways="JA") == ["a", "c"]
+    assert find_nodes(g, all_pathways="JA", node_type="Metabolite") == []
+    assert find_nodes(g, node_type=["Metabolite", "PlantCoding"]) == ["a", "b", "c"]
+    assert find_nodes(g, missing_attribute="x") == []
