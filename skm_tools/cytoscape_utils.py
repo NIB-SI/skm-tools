@@ -118,6 +118,53 @@ def silence_py4cytoscape(silence=True):
 silence_py4cytoscape()
 
 
+MIN_CYTOSCAPE_VERSION = (3, 10)
+
+
+def cytoscape_available(base_url=None, timeout=2.0, require=False):
+    '''Whether a Cytoscape is running and reachable (CyREST), and recent enough for skm-tools.
+
+    For notebooks and scripts that also run headless: skip the Cytoscape steps when it returns
+    False, or fail clearly with ``require=True``. Asks CyREST directly with a short timeout;
+    py4cytoscape itself retries for over a minute before it gives up.
+
+    Parameters
+    ----------
+    base_url : str, optional
+        CyREST URL (default py4cytoscape's, ``http://127.0.0.1:1234/v1``).
+    timeout : float
+        Seconds to wait for an answer (default 2).
+    require : bool
+        Raise a RuntimeError, saying why, instead of returning False.
+
+    Returns
+    -------
+    bool
+        True if Cytoscape answered and is version 3.10 or later.
+    '''
+    import json
+    from urllib.request import urlopen
+
+    from py4cytoscape.py4cytoscape_utils import DEFAULT_BASE_URL
+
+    url = (base_url or DEFAULT_BASE_URL).rstrip("/") + "/version"
+    try:
+        with urlopen(url, timeout=timeout) as response:
+            version = json.load(response).get("cytoscapeVersion", "")
+    except Exception as e:  # refused, timed out, not CyREST, ...
+        problem = f"Cytoscape is not reachable at {url} ({e}); start Cytoscape (3.10 or later) first."
+    else:
+        numbers = tuple(int(x) for x in re.findall(r"\d+", version)[:2])
+        if numbers >= MIN_CYTOSCAPE_VERSION:
+            logger.info("Cytoscape %s at %s", version, url)
+            return True
+        problem = f"Cytoscape {version or '(unknown version)'} at {url} is too old: skm-tools needs 3.10 or later."
+    if require:
+        raise RuntimeError(problem)
+    logger.warning(problem)
+    return False
+
+
 # ---------------------------------------------------------------------------
 # Matching networkx nodes/edges to Cytoscape SUIDs
 # ---------------------------------------------------------------------------

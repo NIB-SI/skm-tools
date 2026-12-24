@@ -23,6 +23,7 @@ import skm_tools.annotations
 import skm_tools.genomics
 import skm_tools.paths
 import skm_tools.neighbors
+import skm_tools.layout
 import skm_tools.experimental_data
 import skm_tools.cuts
 import skm_tools.translate
