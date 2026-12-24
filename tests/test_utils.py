@@ -43,6 +43,7 @@ class _Response(io.BytesIO):
         self.headers["Content-Type"] = content_type
         if filename:
             self.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+            self.headers["Last-Modified"] = "Thu, 24 Dec 2026 21:20:41 GMT"
 
     def __enter__(self):
         return self
@@ -87,6 +88,7 @@ def test_download_writes_provenance(tmp_path):
     assert record["origin"] == record["url"] == "https://example.org/f"
     assert record["sha256"] == hashlib.sha256(TEXT).hexdigest()
     assert record["server_file_name"] == name
+    assert record["server_last_modified"] == "Thu, 24 Dec 2026 21:20:41 GMT"
     assert record["reactions"] == ["rx1"]
     assert record["file"] == "f.tsv" and "date" in record and "skm_tools" in record
 
@@ -96,6 +98,12 @@ def test_download_without_provenance(tmp_path):
         path = download("https://example.org/f", tmp_path / "f.tsv", provenance=False)
     assert read_provenance(path) is None
     assert [p.name for p in tmp_path.iterdir()] == ["f.tsv"]
+
+
+def test_download_provenance_without_server_headers(tmp_path):
+    with patch("skm_tools.utils.urlopen", return_value=_Response(TEXT, "text/plain")):
+        record = read_provenance(download("https://example.org/f", tmp_path / "f.tsv"))
+    assert "server_file_name" not in record and "server_last_modified" not in record
 
 
 def test_write_provenance_leaves_out_none(tmp_path):

@@ -60,6 +60,38 @@ date (e.g. ``pss-public-interaction-network-edges.tsv``):
    # or with your own file names
    pss = pss_interaction_network_to_networkx("pss-edges.tsv", "pss-nodes.tsv")
 
+Downloads and provenance
+------------------------
+
+Every download gets a provenance record next to the file, ``<file>.json``: the URL, the date,
+the file's sha256, the name the server gave the download (the SKM web app puts the export date
+in it), its ``Last-Modified`` time (the export time, except for selections, which are made on
+request) and the skm-tools version. :func:`~skm_tools.utils.read_provenance` reads it, e.g. to
+report which PSS an analysis used; :func:`~skm_tools.utils.write_provenance` writes one for a
+file made in another way (e.g. by pss-export from a local database). A file that exists is not
+downloaded again; if its record says it came from another URL, a warning is logged.
+
+``base_url`` downloads from another SKM web app, e.g. a local one that tests a new PSS export.
+:func:`~skm_tools.pss.download_pss` downloads any PSS export file, also of a selection of
+reactions or pathways, which the web app exports on request; the record lists the selection.
+
+.. code-block:: python
+
+   from skm_tools.pss import download_pss, pss_interaction_network_to_networkx
+   from skm_tools.utils import read_provenance
+
+   LOCAL = "http://localhost:5000"
+   pss = pss_interaction_network_to_networkx(data_dir="data/pss-local", base_url=LOCAL)
+   read_provenance("data/pss-local/pss-public-interaction-network-edges.tsv")["server_file_name"]
+   # 'pss-2026-12-24-public-interaction-network-edges.tsv'
+
+   # the Boolean model (TabularQual, with the model fixes) of some reactions
+   model = download_pss("data/pss-local/model-aba.xlsx", "tabularqual", "model",
+                        reactions=["rx00474", "rx00475", "rx00476"], model_fixes=True, base_url=LOCAL)
+
+:func:`~skm_tools.skm_download_urls.pss_url` builds the URLs (format, file, species, access,
+release, selection).
+
 The loaders record which network a graph is in ``g.graph["pss_network"]``
 (``"reaction_graph"``, ``"interaction_network"`` or ``"gene_network"``, and the species of a
 gene network in ``g.graph["species"]``), so the functions below can check that they are

@@ -5,6 +5,25 @@ Versions are tagged `v<version>`. The `publication` branch is skm-tools as used 
 
 ## Unreleased
 
+- Downloads from any SKM web app, with provenance: the loaders (PSS, CKN, translations) take
+  `base_url` (e.g. a local web app), `pss.download_pss` downloads any PSS export file, also of a
+  selection of reactions or pathways (e.g. a Boolean model), and `skm_download_urls.pss_url`,
+  `ckn_url`, `translation_url` build the URLs. Every download gets a provenance record next to
+  the file, `<file>.json` (URL, date, sha256, the server's file name with the export date and its
+  `Last-Modified` time, the skm-tools version); `utils.write_provenance` / `read_provenance` for files made otherwise.
+- `neighbors.annotated_neighborhood`: the nodes reached from start nodes that carry an
+  annotation (e.g. the ABA pathway), optionally only through annotated nodes.
+  `utils.find_nodes` (nodes by attribute values, list attributes included) and
+  `pss.node_genes` (the genes of PSS nodes, one row per node and gene).
+- `ckn.edges_between`: the edges from one node set into another as a table (e.g. CKN evidence
+  for TF -> gene regulation), undirected edges in either orientation.
+- `experimental_data.node_calls` (per node, the genes called up/down per condition, with a
+  readable summary) and `pss.regulators` (regulators through expression reactions): building
+  blocks to check a network against differential expression calls.
+- New module `skm_tools.layout`: `layered_layout`, columns by layer (e.g. steps from a start
+  node), a spine row, columns ordered to keep edges short.
+- `cytoscape_utils.cytoscape_available`: a quick check that Cytoscape (3.10+) is reachable, for
+  notebooks that also run headless.
 - New module `skm_tools.genomics`: variants (e.g. GWAS SNPs) to genes of a GFF3 annotation, pure
   pandas. `read_gff_genes` (genes with their CDS and exons, via the transcripts),
   `variants_to_genes` (one row per variant x gene: CDS / UTR / intron / promoter / nearby, distances

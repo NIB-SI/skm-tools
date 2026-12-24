@@ -235,8 +235,10 @@ def download(url, path, provenance=True, **extra):
     path : str or pathlib.Path
     provenance : bool
         Write a provenance record next to the file, ``<path>.json`` (default True): the URL,
-        the date, the file's sha256 and the name the server gave the download (the SKM web app
-        puts the export date in it). See :func:`write_provenance`.
+        the date, the file's sha256, and what the server says about the file: the name it gave
+        the download (the SKM web app puts the export date in it) and its ``Last-Modified`` time
+        (the time of the export, for files that are not made on request). See
+        :func:`write_provenance`.
     **extra
         More fields for the provenance record, e.g. ``reactions=[...]``.
 
@@ -251,6 +253,7 @@ def download(url, path, provenance=True, **extra):
 
     with urlopen(url) as response:
         server_name = response.headers.get_filename()
+        last_modified = response.headers.get("Last-Modified")
         gzipped = response.headers.get_content_type() in ("application/gzip", "application/x-gzip")
         want_gzip = path.suffix == ".gz"
         fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".part")
@@ -269,7 +272,8 @@ def download(url, path, provenance=True, **extra):
             Path(tmp).unlink(missing_ok=True)
             raise
     if provenance:
-        write_provenance(path, origin=url, url=url, server_file_name=server_name, **extra)
+        write_provenance(path, origin=url, url=url, server_file_name=server_name,
+                         server_last_modified=last_modified, **extra)
     return path
 
 
