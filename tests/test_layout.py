@@ -51,25 +51,26 @@ def test_layered_layout_undirected_and_key():
 
 
 def test_layered_layout_heights_space_rows():
-    # a column with a spine node and two nodes below it; s has a tall image below it
+    # a column with a spine node and a node above and below it; s has a tall image below it
     g = nx.DiGraph([("r", "s"), ("r", "a"), ("r", "b")])
     layers = {"r": 0, "s": 1, "a": 1, "b": 1}
     plain = layered_layout(g, layers, spine=["r", "s"], dy=1, sweeps=0, key=str)
-    assert plain["s"][1] == 0 and sorted([plain["a"][1], plain["b"][1]]) == [-1, 1]
-    pos = layered_layout(g, layers, spine=["r", "s"], dy=1, sweeps=0, key=str, heights={"s": 3, "b": (0.5, 0)})
-    below = [n for n in "ab" if plain[n][1] < 0][0]
-    above = [n for n in "ab" if plain[n][1] > 0][0]
+    above = max("ab", key=lambda n: plain[n][1])
+    below = min("ab", key=lambda n: plain[n][1])
+    assert (plain[above][1], plain[below][1]) == (1, -1)
+    pos = layered_layout(g, layers, spine=["r", "s"], dy=1, sweeps=0, key=str,
+                         heights={"s": 3, below: (0.25, 0), above: 0.2})
     assert pos["s"] == (1, 0) and pos["r"] == (0, 0)
-    assert pos[above][1] == 1 + (0.5 if above == "b" else 0)         # room above s: none; above b: 0.5 if b
-    assert pos[below][1] == -1 - 3 - (0.5 if below == "b" else 0)    # s's image, then b's room above
+    assert pos[above][1] == 1                      # a short image (0.2 + margin 0.5 < dy): no extra room
+    assert pos[below][1] == -(3 + 0.25 + 0.5)     # s's image, below's room above, the margin
 
 
-def test_layered_layout_heights_keep_gaps_and_order():
+def test_layered_layout_heights_keep_order_and_margin():
     g = nx.DiGraph([("r", "a"), ("r", "b"), ("r", "c")])
     layers = {"r": 0, "a": 1, "b": 1, "c": 1}
     plain = layered_layout(g, layers, dy=2, sweeps=0)
-    pos = layered_layout(g, layers, dy=2, sweeps=0, heights={n: 1 for n in "abc"})
+    pos = layered_layout(g, layers, dy=2, sweeps=0, heights={n: 3 for n in "abc"}, margin=0.1)
     order = lambda p: sorted("abc", key=lambda n: p[n][1])
     assert order(pos) == order(plain)
     ys = sorted(pos[n][1] for n in "abc")
-    assert all(b - a >= 3 for a, b in zip(ys, ys[1:]))   # dy 2 + 1 room
+    assert [round(b - a, 9) for a, b in zip(ys, ys[1:])] == [3.1, 3.1]

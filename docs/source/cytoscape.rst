@@ -226,7 +226,8 @@ a core signalling chain) on the middle row, and orders each column so that edges
 
 With images under the nodes (see below), ``heights`` gives the room each node needs below it, in
 layout units: the image height in pixels divided by the ``scale`` of ``layout_from_coords``.
-Rows are then spaced so that a tall image doesn't run into the node below:
+A gap grows only where an image needs more than the usual spacing (plus ``margin``, default
+``dy / 2``), so a tall image doesn't run into the node below and short ones add nothing:
 
 .. code-block:: python
 

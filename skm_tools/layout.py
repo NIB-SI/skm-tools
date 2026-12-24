@@ -48,7 +48,8 @@ def _place(targets, blocked_zero, penalty=1e-3):
     return placed[::-1]
 
 
-def layered_layout(g, layers, spine=(), dx=1.0, dy=1.0, compact=True, key=None, sweeps=4, heights=None):
+def layered_layout(g, layers, spine=(), dx=1.0, dy=1.0, compact=True, key=None, sweeps=4, heights=None,
+                   margin=None):
     '''Positions in columns (layers), e.g. by distance from a start node, with a spine on one row.
 
     For a neighbourhood drawn as steps from a start node (``layers`` from
@@ -82,10 +83,13 @@ def layered_layout(g, layers, spine=(), dx=1.0, dy=1.0, compact=True, key=None, 
     heights : dict, optional
         Extra room some nodes need, in the units of the positions (as `dx` and `dy`): node ->
         room below it (a number), or (room above, room below), e.g. for an image under the node.
-        Rows of a column are then spaced by `dy` plus the room of the nodes on either side of
-        the gap, so a tall image doesn't run into the node below; other columns don't move.
-        For images sized in pixels and drawn with ``layout_from_coords(pos, scale=s)``, the room
-        is the image height divided by `s`.
+        Each gap in a column is then the larger of the usual spacing (`dy` per row) and the room
+        of the nodes on either side of it plus `margin`: a tall image doesn't run into the node
+        below, and short ones add nothing. Other columns don't move. For images sized in pixels
+        and drawn with ``layout_from_coords(pos, scale=s)``, the room is the image height
+        divided by `s`.
+    margin : float, optional
+        With `heights`: the space kept between an image and the next node (default ``dy / 2``).
 
     Returns
     -------
@@ -146,6 +150,11 @@ def layered_layout(g, layers, spine=(), dx=1.0, dy=1.0, compact=True, key=None, 
         h = heights.get(n, 0) or 0
         return (float(h[0]), float(h[1])) if isinstance(h, (tuple, list)) else (0.0, float(h))
 
+    margin = dy / 2 if margin is None else margin
+
+    def gap(upper, lower):
+        return max((y[upper] - y[lower]) * dy, room(upper)[1] + room(lower)[0] + margin)
+
     pos_y = {}
     for c in set(x.values()):
         members = sorted((n for n in nodes if x[n] == c), key=lambda n: -y[n])   # top to bottom
@@ -154,8 +163,8 @@ def layered_layout(g, layers, spine=(), dx=1.0, dy=1.0, compact=True, key=None, 
         pos_y[members[i0]] = y[members[i0]] * dy
         for i in range(i0 + 1, len(members)):       # downwards
             upper, lower = members[i - 1], members[i]
-            pos_y[lower] = pos_y[upper] - (y[upper] - y[lower]) * dy - room(upper)[1] - room(lower)[0]
+            pos_y[lower] = pos_y[upper] - gap(upper, lower)
         for i in range(i0 - 1, -1, -1):             # upwards
             upper, lower = members[i], members[i + 1]
-            pos_y[upper] = pos_y[lower] + (y[upper] - y[lower]) * dy + room(upper)[1] + room(lower)[0]
+            pos_y[upper] = pos_y[lower] + gap(upper, lower)
     return {n: (float(x[n] * dx), float(pos_y[n])) for n in nodes}
