@@ -315,3 +315,51 @@ class TestTfTargetEnrichment:
         assert r.attrs["background"] == 20
         assert set(r.tf) == {"TF1", "TF2"}
         assert r.set_index("tf").at["TF1", "up_hits"] == 0      # no directions given
+
+
+# ---------------------------------------------------------------------------
+# edges_between
+# ---------------------------------------------------------------------------
+
+def _tf_graph(create_using):
+    from skm_tools.ckn import TF_REGULATION
+    g = create_using()
+    g.add_node("T1", display_label="ABF1")
+    g.add_edge("T1", "P1", type=TF_REGULATION, interaction="positive-influence", rank=2, directed=True,
+               interactionSources=["AGRIS", "DAP-seq"])
+    g.add_edge("P2", "T1", type="binding", interaction="unknown-influence", rank=3, directed=False)
+    g.add_edge("P1", "T1", type=TF_REGULATION, interaction="negative-influence", rank=1, directed=True)
+    g.add_edge("T2", "X", type=TF_REGULATION, rank=1, directed=True)
+    return g
+
+
+@pytest.mark.parametrize("create_using", [nx.DiGraph, nx.MultiDiGraph])
+def test_edges_between(create_using):
+    from skm_tools.ckn import edges_between
+    df = edges_between(_tf_graph(create_using), {"T1": "AREB/ABF", "T2": "AREB/ABF", "missing": "x"}, ["P1", "P2"])
+    assert df[["source_label", "source_group", "target", "type", "rank"]].values.tolist() == [
+        ["ABF1", "AREB/ABF", "P1", "transcription factor regulation", 2],
+        ["ABF1", "AREB/ABF", "P2", "binding", 3]]   # the reverse edge P1 -> T1 is not included
+    assert df.loc[0, "interactionSources"] == "AGRIS, DAP-seq"
+    assert "target_group" not in df.columns
+
+
+def test_edges_between_undirected_once():
+    from skm_tools.ckn import edges_between
+    g = _tf_graph(nx.MultiDiGraph)
+    g.add_edge("T1", "P2", type="binding", interaction="unknown-influence", rank=3, directed=False)  # as_directed
+    assert len(edges_between(g, ["T1"], ["P2"])) == 1
+
+
+def test_edges_between_empty():
+    from skm_tools.ckn import edges_between
+    df = edges_between(_tf_graph(nx.DiGraph), ["X"], ["T1"], attributes=["type"])
+    assert df.empty and list(df.columns) == ["source", "source_label", "target", "target_label", "type"]
+
+
+def test_edges_between_on_ckn_fixture():
+    from skm_tools.ckn import edges_between
+    g = ckn_to_networkx(EDGES, NODES, create_using=nx.MultiDiGraph, as_directed=False)
+    u, v = next(iter(g.edges()))
+    df = edges_between(g, [u], [v])
+    assert len(df) >= 1 and set(df["source"]) == {u}
