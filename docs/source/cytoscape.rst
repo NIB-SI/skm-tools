@@ -224,6 +224,16 @@ a core signalling chain) on the middle row, and orders each column so that edges
    core = ["ABA", "PYL[fc00313]", "PP2C[fc00286]", "SNRK2[fc00318]", "AREB/ABF[fc00397]"]
    cu.layout_from_coords(layered_layout(pss, steps, spine=core, dx=1.6, dy=0.8), scale=120, network=suid)
 
+With images under the nodes (see below), ``heights`` gives the room each node needs below it, in
+layout units: the image height in pixels divided by the ``scale`` of ``layout_from_coords``.
+Rows are then spaced so that a tall image doesn't run into the node below:
+
+.. code-block:: python
+
+   pos = layered_layout(pss, steps, spine=core, dx=1.6, dy=1.1,
+                        heights={n: px / 120 for n, px in image_height.items()})
+   cu.layout_from_coords(pos, scale=120, network=suid)
+
 Showing data as images on nodes
 ===============================
 

@@ -165,7 +165,8 @@ def annotated_neighborhood(g, nodes, values, attribute="all_pathways", depth=Non
     -------
     dict
         Node -> distance from the closest start node, for the start nodes (0) and the
-        annotated nodes reached.
+        annotated nodes reached. A dict, not a set: for set operations use its keys, e.g.
+        ``set(core) <= nbh.keys()``.
 
     Examples
     --------

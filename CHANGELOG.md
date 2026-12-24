@@ -18,10 +18,12 @@ Versions are tagged `v<version>`. The `publication` branch is skm-tools as used 
 - `ckn.edges_between`: the edges from one node set into another as a table (e.g. CKN evidence
   for TF -> gene regulation), undirected edges in either orientation.
 - `experimental_data.node_calls` (per node, the genes called up/down per condition, with a
-  readable summary) and `pss.regulators` (regulators through expression reactions): building
+  readable summary; a `distance` column when the nodes are given with their distances) and
+  `pss.regulators` (regulators through expression reactions): building
   blocks to check a network against differential expression calls.
 - New module `skm_tools.layout`: `layered_layout`, columns by layer (e.g. steps from a start
-  node), a spine row, columns ordered to keep edges short.
+  node), a spine row, columns ordered to keep edges short, rows spaced for the room nodes need
+  (`heights`, e.g. images under the nodes).
 - `cytoscape_utils.cytoscape_available`: a quick check that Cytoscape (3.10+) is reachable, for
   notebooks that also run headless.
 - New module `skm_tools.genomics`: variants (e.g. GWAS SNPs) to genes of a GFF3 annotation, pure

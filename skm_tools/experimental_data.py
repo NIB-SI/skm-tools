@@ -269,8 +269,10 @@ def node_calls(g, calls, columns, match_attribute=None, nodes=None, up="up", dow
     match_attribute : str, optional
         Node attribute with each node's genes, e.g. ``"ath_homologues"`` for the PSS
         interaction network. Default: the node id is the gene (CKN, PSS gene networks).
-    nodes : node or iterable of nodes, optional
-        Default: every node. Nodes not in `g` are left out, with a warning.
+    nodes : node, iterable of nodes, or dict, optional
+        Default: every node. Nodes not in `g` are left out, with a warning. A dict (node ->
+        distance, e.g. from :func:`skm_tools.neighbors.neighborhood_nodes`) adds a ``distance``
+        column.
     up, down : object
         The values of an up and a down call (default ``"up"``, ``"down"``; e.g. 1 and -1).
 
@@ -295,7 +297,8 @@ def node_calls(g, calls, columns, match_attribute=None, nodes=None, up="up", dow
     from .utils import as_list, resolve_nodes
 
     columns = as_list(columns)
-    nodes = list(g) if nodes is None else resolve_nodes(g, nodes)[0]
+    distance = nodes if isinstance(nodes, dict) else None
+    nodes = list(g) if nodes is None else resolve_nodes(g, list(nodes))[0]
     rows = {}
     for n in nodes:
         genes = [n] if match_attribute is None else as_list(g.nodes[n].get(match_attribute)) or []
@@ -314,4 +317,6 @@ def node_calls(g, calls, columns, match_attribute=None, nodes=None, up="up", dow
                    + [f"{c} {d}" for c in columns for d in ("up", "down")] + ["responding", "response"])
     df = pd.DataFrame.from_dict(rows, orient="index", columns=out_columns)
     df.index.name = "node"
+    if distance is not None:
+        df.insert(1, "distance", [distance[n] for n in df.index])
     return df

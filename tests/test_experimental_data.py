@@ -249,3 +249,13 @@ def test_node_calls_empty():
     from skm_tools.experimental_data import node_calls
     df = node_calls(nx.DiGraph(), pd.DataFrame({"c": []}), ["c"])
     assert df.empty and "response" in df.columns
+
+
+def test_node_calls_distance_column():
+    from skm_tools.experimental_data import node_calls
+    g = nx.DiGraph([("AT1", "AT2")])
+    calls = pd.DataFrame({"c": ["up", "down"]}, index=["AT1", "AT2"])
+    df = node_calls(g, calls, "c", nodes={"AT1": 0, "AT2": 1})
+    assert df.columns[:2].tolist() == ["display_label", "distance"]
+    assert df["distance"].tolist() == [0, 1]
+    assert "distance" not in node_calls(g, calls, "c").columns

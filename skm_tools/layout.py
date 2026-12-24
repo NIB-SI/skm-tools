@@ -48,7 +48,7 @@ def _place(targets, blocked_zero, penalty=1e-3):
     return placed[::-1]
 
 
-def layered_layout(g, layers, spine=(), dx=1.0, dy=1.0, compact=True, key=None, sweeps=4):
+def layered_layout(g, layers, spine=(), dx=1.0, dy=1.0, compact=True, key=None, sweeps=4, heights=None):
     '''Positions in columns (layers), e.g. by distance from a start node, with a spine on one row.
 
     For a neighbourhood drawn as steps from a start node (``layers`` from
@@ -79,6 +79,13 @@ def layered_layout(g, layers, spine=(), dx=1.0, dy=1.0, compact=True, key=None, 
     sweeps : int
         Number of ordering sweeps (default 4; 0: just the `key` order, alternating above and
         below the spine).
+    heights : dict, optional
+        Extra room some nodes need, in the units of the positions (as `dx` and `dy`): node ->
+        room below it (a number), or (room above, room below), e.g. for an image under the node.
+        Rows of a column are then spaced by `dy` plus the room of the nodes on either side of
+        the gap, so a tall image doesn't run into the node below; other columns don't move.
+        For images sized in pixels and drawn with ``layout_from_coords(pos, scale=s)``, the room
+        is the image height divided by `s`.
 
     Returns
     -------
@@ -132,4 +139,23 @@ def layered_layout(g, layers, spine=(), dx=1.0, dy=1.0, compact=True, key=None, 
             members.sort(key=lambda n: (target[n], y[n], key(n)))
             y.update(zip(members, _place([target[n] for n in members], c in blocked)))
 
-    return {n: (float(x[n] * dx), float(y[n] * dy)) for n in nodes}
+    if not heights:
+        return {n: (float(x[n] * dx), float(y[n] * dy)) for n in nodes}
+
+    def room(n):
+        h = heights.get(n, 0) or 0
+        return (float(h[0]), float(h[1])) if isinstance(h, (tuple, list)) else (0.0, float(h))
+
+    pos_y = {}
+    for c in set(x.values()):
+        members = sorted((n for n in nodes if x[n] == c), key=lambda n: -y[n])   # top to bottom
+        # anchor: the node closest to row 0 keeps its plain position (the spine node: y = 0)
+        i0 = min(range(len(members)), key=lambda i: (abs(y[members[i]]), -y[members[i]]))
+        pos_y[members[i0]] = y[members[i0]] * dy
+        for i in range(i0 + 1, len(members)):       # downwards
+            upper, lower = members[i - 1], members[i]
+            pos_y[lower] = pos_y[upper] - (y[upper] - y[lower]) * dy - room(upper)[1] - room(lower)[0]
+        for i in range(i0 - 1, -1, -1):             # upwards
+            upper, lower = members[i], members[i + 1]
+            pos_y[upper] = pos_y[lower] + (y[upper] - y[lower]) * dy + room(upper)[1] + room(lower)[0]
+    return {n: (float(x[n] * dx), float(pos_y[n])) for n in nodes}
