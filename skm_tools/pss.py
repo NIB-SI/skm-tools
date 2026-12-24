@@ -1032,6 +1032,45 @@ def node_genes(g, nodes=None, species="ath"):
     return pd.DataFrame(rows, columns=["node", "display_label", "gene"])
 
 
+EXPRESSION_REACTION_TYPES = ("transcriptional/translational activation",
+                             "transcriptional/translational repression")
+'''The PSS reaction types that change the amount of a transcript or protein by regulating its expression.'''
+
+
+def regulators(g, nodes=None, reaction_types=EXPRESSION_REACTION_TYPES):
+    '''The regulators of PSS nodes through reactions of some types, by default expression
+    (transcriptional/translational activation or repression).
+
+    E.g. to find nodes whose transcripts respond in an experiment, but that nothing in PSS
+    regulates at the transcript level: those without rows here.
+
+    Parameters
+    ----------
+    g : networkx.Graph
+        PSS interaction network or gene network (edges with ``reaction_type``; after
+        :func:`simplify_pss` a list, which matches if it has one of the types).
+    nodes : node or iterable of nodes, optional
+        The regulated nodes (default: every node). Nodes not in `g` are left out, with a warning.
+    reaction_types : str or iterable of str, optional
+        Reaction types (default :data:`EXPRESSION_REACTION_TYPES`); None: every reaction.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per edge into the nodes: ``node``, ``display_label``, ``regulator``,
+        ``regulator_label``, ``interaction``, ``reaction_id``, ``reaction_type``.
+    '''
+    from .utils import has_value
+
+    nodes = list(g) if nodes is None else resolve_nodes(g, nodes)[0]
+    label = lambda n: g.nodes[n].get("display_label", n)
+    rows = [(v, label(v), u, label(u), d.get("interaction"), d.get("reaction_id"), d.get("reaction_type"))
+            for v in nodes for u, _, d in g.in_edges(v, data=True)
+            if reaction_types is None or has_value(d, "reaction_type", reaction_types)]
+    return pd.DataFrame(rows, columns=["node", "display_label", "regulator", "regulator_label", "interaction",
+                                       "reaction_id", "reaction_type"])
+
+
 def pathway_gene_sets(g, attribute="all_pathways", genes_only=True):
     '''PSS pathways as node sets, e.g. for an enrichment analysis.
 

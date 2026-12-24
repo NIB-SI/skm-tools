@@ -213,3 +213,39 @@ def test_node_data_missing_column_raises(gene_df):
 def test_node_data_no_match_warns(gene_df, caplog):
     add_node_data(_translated(), gene_df)
     assert "No node matched the df index" in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# node_calls
+# ---------------------------------------------------------------------------
+
+def test_node_calls_cluster_genes(caplog):
+    from skm_tools.experimental_data import node_calls
+    g = nx.DiGraph()
+    g.add_node("PP2C", display_label="PP2C", ath_homologues=["AT1", "AT2", "AT3"])
+    g.add_node("PYL", display_label="PYL", ath_homologues=["AT4"])
+    g.add_node("ABA", display_label="ABA")
+    calls = pd.DataFrame({"early": ["up", "unchanged", "down"], "late": ["up", "up", None]},
+                         index=["AT1", "AT2", "AT4"])
+    df = node_calls(g, calls, ["early", "late"], match_attribute="ath_homologues", nodes=["PP2C", "PYL", "ABA", "x"])
+    assert list(df.index) == ["PP2C", "PYL"]          # ABA has no genes
+    assert df.loc["PP2C", ["genes", "measured", "early up", "late up"]].tolist() == [3, 2, 1, 2]
+    assert df.loc["PYL", "response"] == "early 0↑ 1↓"
+    assert df.responding.tolist() == [True, True]
+    assert "x" in caplog.text
+
+
+def test_node_calls_genes_are_nodes():
+    from skm_tools.experimental_data import node_calls
+    g = nx.DiGraph([("AT1", "AT2")])
+    calls = pd.DataFrame({"c": [1, 0]}, index=["AT1", "AT2"])
+    df = node_calls(g, calls, "c", up=1, down=-1)
+    assert df.loc["AT1", "responding"] and not df.loc["AT2", "responding"]
+    assert df.loc["AT2", "response"] == ""
+    assert df.loc["AT1", "display_label"] == "AT1"
+
+
+def test_node_calls_empty():
+    from skm_tools.experimental_data import node_calls
+    df = node_calls(nx.DiGraph(), pd.DataFrame({"c": []}), ["c"])
+    assert df.empty and "response" in df.columns

@@ -1116,3 +1116,21 @@ def test_node_genes(caplog):
     assert "nope" in caplog.text
     assert node_genes(g, species="stu")["gene"].tolist() == ["S1"]
     assert list(node_genes(g, "ABA").columns) == ["node", "display_label", "gene"]
+
+
+def test_regulators():
+    from skm_tools.pss import regulators
+    g = nx.MultiDiGraph()
+    g.add_node("PP2C", display_label="PP2C")
+    g.add_edge("ABF", "PP2C", "rx1", reaction_id="rx1", reaction_type="transcriptional/translational activation",
+               interaction="positive-influence")
+    g.add_edge("PYL", "PP2C", "rx2", reaction_id="rx2", reaction_type="protein deactivation",
+               interaction="negative-influence")
+    g.add_edge("miR", "PYL", "rx3", reaction_id="rx3", reaction_type=["transcriptional/translational repression"],
+               interaction="negative-influence")
+    df = regulators(g)
+    assert sorted(zip(df.node, df.regulator)) == [("PP2C", "ABF"), ("PYL", "miR")]
+    assert df.loc[df.node == "PP2C", "display_label"].item() == "PP2C"
+    assert regulators(g, "PYL", reaction_types=None).reaction_id.tolist() == ["rx3"]
+    assert len(regulators(g, "PP2C", reaction_types="protein deactivation")) == 1
+    assert regulators(g, "ABF").empty
