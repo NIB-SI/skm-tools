@@ -18,20 +18,17 @@ import pandas as pd
 
 from .skm_download_urls import (
     PSS_GENE_NETWORK_EDGE_FILE,
-    PSS_GENE_NETWORK_EDGE_URL,
     PSS_GENE_NETWORK_NODE_FILE,
-    PSS_GENE_NETWORK_NODE_URL,
     PSS_INTERACTION_NETWORK_EDGE_FILE,
-    PSS_INTERACTION_NETWORK_EDGE_URL,
     PSS_INTERACTION_NETWORK_NODE_FILE,
-    PSS_INTERACTION_NETWORK_NODE_URL,
     PSS_REACTION_GRAPH_EDGE_FILE,
-    PSS_REACTION_GRAPH_EDGE_URL,
     PSS_REACTION_GRAPH_NODE_FILE,
-    PSS_REACTION_GRAPH_NODE_URL,
+    SKM_URL,
+    pss_url,
 )
 from .utils import (
     as_list,
+    download,
     download_if_missing,
     merge_values,
     read_skm_table,
@@ -118,7 +115,8 @@ def _paths(edge_path, node_path, data_dir, edge_file, node_file):
 _PATH_PARAMETERS = '''
     edge_path : str or pathlib.Path, optional
         Path to the edge file (default ``<data_dir>/{edge_file}``); if the file does not
-        exist, it is downloaded from skm.nib.si.
+        exist, it is downloaded from `base_url`, with a provenance record (``<file>.json``, see
+        :func:`skm_tools.utils.download`).
 
     node_path : str or pathlib.Path, optional
         Path to the node file (default ``<data_dir>/{node_file}``); downloaded as for
@@ -126,14 +124,19 @@ _PATH_PARAMETERS = '''
 
     data_dir : str or pathlib.Path
         Folder for the default file names (default: the current folder).
+
+    base_url : str
+        The SKM web app to download missing files from (default https://skm.nib.si), e.g. a
+        local one, ``"http://localhost:5000"``.
 '''
 
 
-def pss_reaction_graph_to_networkx(edge_path=None, node_path=None, data_dir="."):
+def pss_reaction_graph_to_networkx(edge_path=None, node_path=None, data_dir=".", base_url=SKM_URL):
     edge_path, node_path = _paths(edge_path, node_path, data_dir,
                                   PSS_REACTION_GRAPH_EDGE_FILE, PSS_REACTION_GRAPH_NODE_FILE)
-    return _pss_export_to_networkx(edge_path, node_path, PSS_REACTION_GRAPH_EDGE_URL,
-                                   PSS_REACTION_GRAPH_NODE_URL, edge_key="role",
+    return _pss_export_to_networkx(edge_path, node_path,
+                                   pss_url("reaction-graph", "edges", base_url),
+                                   pss_url("reaction-graph", "nodes", base_url), edge_key="role",
                                    network=REACTION_GRAPH)
 
 
@@ -152,11 +155,12 @@ pss_reaction_graph_to_networkx.__doc__ = ''' Load the PSS reaction graph export 
                               node_file=PSS_REACTION_GRAPH_NODE_FILE)
 
 
-def pss_interaction_network_to_networkx(edge_path=None, node_path=None, data_dir="."):
+def pss_interaction_network_to_networkx(edge_path=None, node_path=None, data_dir=".", base_url=SKM_URL):
     edge_path, node_path = _paths(edge_path, node_path, data_dir,
                                   PSS_INTERACTION_NETWORK_EDGE_FILE, PSS_INTERACTION_NETWORK_NODE_FILE)
-    return _pss_export_to_networkx(edge_path, node_path, PSS_INTERACTION_NETWORK_EDGE_URL,
-                                   PSS_INTERACTION_NETWORK_NODE_URL, edge_key="reaction_id",
+    return _pss_export_to_networkx(edge_path, node_path,
+                                   pss_url("interaction-network", "edges", base_url),
+                                   pss_url("interaction-network", "nodes", base_url), edge_key="reaction_id",
                                    network=INTERACTION_NETWORK)
 
 
@@ -175,13 +179,14 @@ pss_interaction_network_to_networkx.__doc__ = ''' Load the PSS interaction netwo
                               node_file=PSS_INTERACTION_NETWORK_NODE_FILE)
 
 
-def pss_gene_network_to_networkx(edge_path=None, node_path=None, species="ath", data_dir="."):
+def pss_gene_network_to_networkx(edge_path=None, node_path=None, species="ath", data_dir=".",
+                                 base_url=SKM_URL):
     edge_path, node_path = _paths(edge_path, node_path, data_dir,
                                   PSS_GENE_NETWORK_EDGE_FILE.format(species),
                                   PSS_GENE_NETWORK_NODE_FILE.format(species))
     g = _pss_export_to_networkx(edge_path, node_path,
-                                PSS_GENE_NETWORK_EDGE_URL.format(species),
-                                PSS_GENE_NETWORK_NODE_URL.format(species),
+                                pss_url("gene-network", "edges", base_url, species=species),
+                                pss_url("gene-network", "nodes", base_url, species=species),
                                 edge_key="reaction_id", network=GENE_NETWORK,
                                 node_list_columns=_PSS_GENE_CLUSTER_COLUMNS)
     g.graph["species"] = species
@@ -212,6 +217,54 @@ pss_gene_network_to_networkx.__doc__ = ''' Load a PSS gene network export (one s
         Species code of the gene network (default ``"ath"``, see the SKM translations): for
         the default file names and the download. Stored in ``g.graph["species"]``.
 '''
+
+
+def download_pss(path, format, file, reactions=None, pathways=None, species=None, model_fixes=False,
+                 base_url=SKM_URL, access="public", release="live", overwrite=False):
+    '''Download any PSS export file, of all of PSS or of a selection of reactions or pathways.
+
+    For the files the loaders don't read, e.g. a model (SBML, SBML-qual, TabularQual, BoolNet) of
+    a reaction selection, and for downloads from another SKM web app (`base_url`). The file gets
+    a provenance record, ``<path>.json`` (see :func:`skm_tools.utils.download`), which also lists
+    the reactions or pathways of the selection.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        Where to save the file. Give each selection its own name: an existing file is kept
+        (unless `overwrite`), whatever selection it was made for.
+    format, file : str
+        The pss-export format and its file, e.g. ``"tabularqual"``, ``"model"``; see
+        :func:`skm_tools.skm_download_urls.pss_url`.
+    reactions, pathways : str or iterable of str, optional
+        Export only these reactions (ids) or pathways; reactions win if both are given.
+    species : str, optional
+        Species code, for the gene networks.
+    model_fixes : bool
+        The model-fixes variant of a model export.
+    base_url : str
+        The SKM web app (default https://skm.nib.si), e.g. ``"http://localhost:5000"``.
+    access, release : str
+        Default ``"public"``, ``"live"``.
+    overwrite : bool
+        Download even if `path` exists.
+
+    Returns
+    -------
+    pathlib.Path
+        `path`.
+    '''
+    path = Path(path)
+    # sorted, so that a selection always has the same URL (as recorded in the provenance)
+    selection = ({"reactions": sorted(as_list(reactions))} if reactions
+                 else {"pathways": sorted(as_list(pathways))} if pathways else {})
+    url = pss_url(format, file, base_url, access=access, release=release, species=species,
+                  model_fixes=model_fixes, **selection)
+    if overwrite or not path.exists():
+        download(url, path, **selection)
+    else:
+        download_if_missing(path, url)
+    return path
 
 
 # ---------------------------------------------------------------------------

@@ -7,7 +7,11 @@ from unittest.mock import patch
 
 import pytest
 
-from skm_tools.utils import as_list, download, merge_values
+import hashlib
+import json
+
+from skm_tools.utils import (as_list, download, download_if_missing, merge_values, read_provenance,
+                             write_provenance)
 
 
 @pytest.mark.parametrize("x, expected", [
@@ -33,10 +37,12 @@ def test_merge_values(attribute, values, expected):
 
 
 class _Response(io.BytesIO):
-    def __init__(self, data, content_type):
+    def __init__(self, data, content_type, filename=None):
         super().__init__(data)
         self.headers = Message()
         self.headers["Content-Type"] = content_type
+        if filename:
+            self.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
 
     def __enter__(self):
         return self
@@ -59,7 +65,7 @@ def test_download_compresses_as_named(tmp_path, content_type, data, name):
         path = download("https://example.org/f", tmp_path / "sub" / name)
     content = path.read_bytes()
     assert (gzip.decompress(content) if name.endswith(".gz") else content) == TEXT
-    assert [p.name for p in path.parent.iterdir()] == [name]
+    assert sorted(p.name for p in path.parent.iterdir()) == [name, name + ".json"]
 
 
 def test_interrupted_download_leaves_no_file(tmp_path):
@@ -71,3 +77,42 @@ def test_interrupted_download_leaves_no_file(tmp_path):
         with pytest.raises(ConnectionError):
             download("https://example.org/f", tmp_path / "f.tsv")
     assert list(tmp_path.iterdir()) == []
+
+
+def test_download_writes_provenance(tmp_path):
+    name = "pss-2026-12-24-public-interaction-network-edges.tsv"
+    with patch("skm_tools.utils.urlopen", return_value=_Response(TEXT, "text/plain", name)):
+        path = download("https://example.org/f", tmp_path / "f.tsv", reactions=["rx1"])
+    record = read_provenance(path)
+    assert record["origin"] == record["url"] == "https://example.org/f"
+    assert record["sha256"] == hashlib.sha256(TEXT).hexdigest()
+    assert record["server_file_name"] == name
+    assert record["reactions"] == ["rx1"]
+    assert record["file"] == "f.tsv" and "date" in record and "skm_tools" in record
+
+
+def test_download_without_provenance(tmp_path):
+    with patch("skm_tools.utils.urlopen", return_value=_Response(TEXT, "text/plain")):
+        path = download("https://example.org/f", tmp_path / "f.tsv", provenance=False)
+    assert read_provenance(path) is None
+    assert [p.name for p in tmp_path.iterdir()] == ["f.tsv"]
+
+
+def test_write_provenance_leaves_out_none(tmp_path):
+    path = tmp_path / "model.xlsx"
+    path.write_bytes(b"x")
+    record = write_provenance(path, "pss-export 0.5.0", note=None, species="ath")
+    assert "note" not in record and record["species"] == "ath"
+    assert json.loads((tmp_path / "model.xlsx.json").read_text()) == record
+
+
+def test_download_if_missing_warns_for_another_url(tmp_path, caplog):
+    path = tmp_path / "f.tsv"
+    path.write_bytes(TEXT)
+    write_provenance(path, "https://skm.nib.si/f", url="https://skm.nib.si/f")
+    with patch("skm_tools.utils.download") as dl:
+        download_if_missing(path, "http://localhost:5000/f")
+        download_if_missing(path, "https://skm.nib.si/f")
+    dl.assert_not_called()
+    assert [r.levelname for r in caplog.records] == ["WARNING"]
+    assert "http://localhost:5000/f" in caplog.text

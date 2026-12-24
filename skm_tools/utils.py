@@ -1,7 +1,10 @@
 '''Shared helpers.'''
 
 import csv
+import datetime
 import gzip
+import hashlib
+import json
 import logging
 import os
 import shutil
@@ -177,8 +180,8 @@ def merge_values(attribute, values):
     return values[0], True
 
 
-def download(url, path):
-    '''Download `url` to `path`, compressed or not as the file name says.
+def download(url, path, provenance=True, **extra):
+    '''Download `url` to `path`, compressed or not as the file name says, with a provenance record.
 
     A name ending in ``.gz`` is saved gzipped, any other name uncompressed: the download is
     decompressed or compressed as needed (gzipped downloads are recognised by their
@@ -189,6 +192,12 @@ def download(url, path):
     ----------
     url : str
     path : str or pathlib.Path
+    provenance : bool
+        Write a provenance record next to the file, ``<path>.json`` (default True): the URL,
+        the date, the file's sha256 and the name the server gave the download (the SKM web app
+        puts the export date in it). See :func:`write_provenance`.
+    **extra
+        More fields for the provenance record, e.g. ``reactions=[...]``.
 
     Returns
     -------
@@ -200,6 +209,7 @@ def download(url, path):
     logger.info("Downloading %s to %s", url, path)
 
     with urlopen(url) as response:
+        server_name = response.headers.get_filename()
         gzipped = response.headers.get_content_type() in ("application/gzip", "application/x-gzip")
         want_gzip = path.suffix == ".gz"
         fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".part")
@@ -217,15 +227,75 @@ def download(url, path):
         except BaseException:
             Path(tmp).unlink(missing_ok=True)
             raise
+    if provenance:
+        write_provenance(path, origin=url, url=url, server_file_name=server_name, **extra)
     return path
 
 
 def download_if_missing(path, url):
-    '''Download `url` to `path` (see :func:`download`) unless the file exists.'''
+    '''Download `url` to `path` (see :func:`download`) unless the file exists.
+
+    If the file exists and its provenance record says it was downloaded from another URL
+    (e.g. production instead of a local SKM web app), a warning is logged; the file is kept.
+    '''
     path = Path(path)
     if not path.exists():
         download(url, path)
+    else:
+        record = read_provenance(path)
+        if record and record.get("url") and record["url"] != url:
+            logger.warning("%s was downloaded from %s, not %s; delete it to download it again.",
+                           path, record["url"], url)
     return path
+
+
+def provenance_path(path):
+    '''The provenance record of a file: ``<path>.json``.'''
+    path = Path(path)
+    return path.with_name(path.name + ".json")
+
+
+def write_provenance(path, origin, **extra):
+    '''Write a provenance record for a file, ``<path>.json``: where it came from, when, its sha256.
+
+    Written by :func:`download` for every download; call it for files made in other ways (e.g.
+    by pss-export from a local database), so that every input of an analysis has a record.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        The file (it must exist).
+    origin : str
+        Where the file came from, for people: a URL, or e.g. ``"pss-export 0.5.0, public reactions"``.
+    **extra
+        More fields, e.g. ``reactions=[...]``, ``note="provisional"``. Values must be JSON-serialisable;
+        None values are left out.
+
+    Returns
+    -------
+    dict
+        The record: ``file``, ``origin``, ``date`` (UTC, ISO 8601), ``sha256``, ``skm_tools``
+        (the version that wrote it) and the `extra` fields.
+    '''
+    from . import __version__
+
+    path = Path(path)
+    sha256 = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            sha256.update(block)
+    record = {"file": path.name, "origin": origin,
+              "date": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+              "sha256": sha256.hexdigest(), "skm_tools": __version__,
+              **{k: v for k, v in extra.items() if v is not None}}
+    provenance_path(path).write_text(json.dumps(record, indent=2) + "\n")
+    return record
+
+
+def read_provenance(path):
+    '''The provenance record of a file (see :func:`write_provenance`), or None if it has none.'''
+    record = provenance_path(path)
+    return json.loads(record.read_text()) if record.exists() else None
 
 
 def contrast_color(color):

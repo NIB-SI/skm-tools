@@ -1070,3 +1070,35 @@ def test_filter_pss_nodes_species_on_single_species_export_raises():
     g.add_edge("K[fc1]", "M", "rx1", reaction_id="rx1")
     with pytest.raises(ValueError, match="genes"):
         filter_pss_nodes(g, species="ath")
+
+
+# ---------------------------------------------------------------------------
+# Downloads from another SKM web app, and of selections
+# ---------------------------------------------------------------------------
+
+def test_loader_base_url(pss_interaction_network_edge_path, pss_interaction_network_node_path, tmp_path):
+    sources = {"edges": pss_interaction_network_edge_path, "nodes": pss_interaction_network_node_path}
+    with patch("skm_tools.utils.download",
+               side_effect=lambda url, path: shutil.copy(sources[url.rsplit("/", 1)[1]], path)) as mock_dl:
+        pss_interaction_network_to_networkx(data_dir=tmp_path, base_url="http://localhost:5000/")
+    assert [c[0][0] for c in mock_dl.call_args_list] == [
+        "http://localhost:5000/downloads/pss/public/live/interaction-network/edges",
+        "http://localhost:5000/downloads/pss/public/live/interaction-network/nodes"]
+
+
+def test_download_pss_selection(tmp_path):
+    from skm_tools.pss import download_pss
+    path = tmp_path / "model.xlsx"
+
+    def fake(url, path, **extra):
+        path.write_bytes(b"x")
+        fake.extra = extra
+    with patch("skm_tools.pss.download", side_effect=fake) as mock_dl:
+        download_pss(path, "tabularqual", "model", reactions={"rx2": "b", "rx1": "a"}, model_fixes=True,
+                     base_url="http://localhost:5000")
+        download_pss(path, "tabularqual", "model", reactions=["rx1", "rx2"], model_fixes=True,
+                     base_url="http://localhost:5000")  # exists: not downloaded again
+    mock_dl.assert_called_once()
+    assert mock_dl.call_args[0][0] == ("http://localhost:5000/downloads/pss/public/live/tabularqual/"
+                                       "model-with-model-fixes?reactions=rx1%7Crx2")
+    assert fake.extra == {"reactions": ["rx1", "rx2"]}

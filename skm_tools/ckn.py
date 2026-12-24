@@ -7,7 +7,7 @@ from pathlib import Path
 import networkx as nx
 
 from .annotations import get_nodes_by_mapman
-from .skm_download_urls import CKN_EDGE_FILE, CKN_EDGE_URL, CKN_NODE_FILE, CKN_NODE_URL
+from .skm_download_urls import CKN_EDGE_FILE, CKN_NODE_FILE, SKM_URL, ckn_url
 from .utils import as_list, download_if_missing, read_skm_table, remove_isolate_nodes
 
 logger = logging.getLogger(__name__)
@@ -31,6 +31,7 @@ def ckn_to_networkx(
         as_directed=True,
         create_using=nx.DiGraph,
         data_dir=".",
+        base_url=SKM_URL,
     ):
     ''' Load CKN (v2.1) to a networkx directed graph, including node attributes.
 
@@ -58,6 +59,9 @@ def ckn_to_networkx(
         last one of each direction, a MultiDiGraph all of them.
     data_dir : str or pathlib.Path
         Folder for the default file names (default: the current folder).
+    base_url : str
+        The SKM web app to download missing files from (default https://skm.nib.si). Downloads
+        get a provenance record, ``<file>.json`` (see :func:`skm_tools.utils.download`).
 
     Returns
     -------
@@ -76,9 +80,9 @@ def ckn_to_networkx(
     edge_path = Path(edge_path) if edge_path is not None else data_dir / CKN_EDGE_FILE
     node_path = Path(node_path) if node_path is not None else data_dir / CKN_NODE_FILE
 
-    edge_df = read_skm_table(download_if_missing(edge_path, CKN_EDGE_URL),
+    edge_df = read_skm_table(download_if_missing(edge_path, ckn_url("edges", base_url=base_url)),
                              _CKN_LIST_COLUMNS, _CKN_BOOL_COLUMNS, _CKN_INT_COLUMNS)
-    node_df = read_skm_table(download_if_missing(node_path, CKN_NODE_URL), _CKN_LIST_COLUMNS)
+    node_df = read_skm_table(download_if_missing(node_path, ckn_url("nodes", base_url=base_url)), _CKN_LIST_COLUMNS)
     if "locus_type" not in node_df.columns:
         raise ValueError(f"{node_path} is not a CKN v2.1 node file (no locus_type column); "
                          "older CKN versions are not supported.")

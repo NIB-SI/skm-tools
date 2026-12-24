@@ -4,11 +4,11 @@ from pathlib import Path
 import networkx as nx
 import pandas as pd
 
-from .skm_download_urls import GENE_TRANSLATION_FILE, GENE_TRANSLATION_URL
+from .skm_download_urls import GENE_TRANSLATION_FILE, SKM_URL, translation_url
 from .utils import download_if_missing
 
 
-def load_translation_file(species_code, translation_path=None, data_dir="."):
+def load_translation_file(species_code, translation_path=None, data_dir=".", base_url=SKM_URL):
     """Load a SKM gene translation file, downloading it from skm.nib.si if missing.
 
     Parameters
@@ -21,6 +21,8 @@ def load_translation_file(species_code, translation_path=None, data_dir="."):
         ends in ``.gz``.
     data_dir : str or pathlib.Path
         Folder for the default file name (default: the current folder).
+    base_url : str
+        The SKM web app to download from (default https://skm.nib.si).
 
     Returns
     -------
@@ -31,7 +33,7 @@ def load_translation_file(species_code, translation_path=None, data_dir="."):
     """
     if translation_path is None:
         translation_path = Path(data_dir) / GENE_TRANSLATION_FILE.format(species_code)
-    translation_path = download_if_missing(translation_path, GENE_TRANSLATION_URL.format(species_code))
+    translation_path = download_if_missing(translation_path, translation_url(species_code, base_url))
 
     df = pd.read_csv(translation_path, sep='\t', dtype=str, keep_default_na=False, na_values=[""])
     return df.astype(object).where(df.notna(), None)
