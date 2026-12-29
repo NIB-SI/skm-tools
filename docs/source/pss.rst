@@ -92,6 +92,35 @@ reactions or pathways, which the web app exports on request; the record lists th
 :func:`~skm_tools.skm_download_urls.pss_url` builds the URLs (format, file, species, access,
 release, selection).
 
+:func:`~skm_tools.pss.fetch_pss_model` does this for a model and keeps the files of several
+selections apart: each selection is saved under a short hash of its reaction ids
+(``tabularqual/model-with-model-fixes-selection-<key>.xlsx``), next to the interaction network,
+and downloaded only once. With ``base_url=None`` it reads a folder of files made under the same
+names by a local pss-export run, and a missing file is an error instead of a download.
+:func:`~skm_tools.pss.read_pss_model_nodes` reads the node table such a run writes next to the
+model (species, PSS node, cluster, genes).
+
+.. code-block:: python
+
+   from skm_tools.pss import fetch_pss_model
+
+   reactions = ["rx00474", "rx00475", "rx00476"]
+   files = fetch_pss_model(reactions, "data/pss-production")              # skm.nib.si
+   files = fetch_pss_model(reactions, "data/pss-skm-local", base_url=LOCAL)
+   files = fetch_pss_model(reactions, "data/pss-local", base_url=None)    # pss-export's files
+   files["model"], files["edges"], files["nodes"]
+
+:func:`~skm_tools.skm_download_urls.pss_explorer_url` links to the PSS Explorer showing some
+reactions with their participants (at most 20 ids per link, as the Explorer allows), e.g. to
+show the reactions of a model:
+
+.. code-block:: python
+
+   from skm_tools.skm_download_urls import pss_explorer_url
+
+   pss_explorer_url(reactions)
+   # 'https://skm.nib.si/biomine/?force_neighbourhood=true&reaction_id=rx00474&reaction_id=...'
+
 The loaders record which network a graph is in ``g.graph["pss_network"]``
 (``"reaction_graph"``, ``"interaction_network"`` or ``"gene_network"``, and the species of a
 gene network in ``g.graph["species"]``), so the functions below can check that they are

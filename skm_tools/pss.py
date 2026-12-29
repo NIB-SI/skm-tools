@@ -9,6 +9,7 @@ gene network in ``g.graph["species"]``); the functions here use it to check that
 applied to a network they work on.
 '''
 
+import hashlib
 import logging
 from collections import Counter
 from pathlib import Path
@@ -17,6 +18,7 @@ import networkx as nx
 import pandas as pd
 
 from .skm_download_urls import (
+    MODEL_FIXES_SUFFIX,
     PSS_GENE_NETWORK_EDGE_FILE,
     PSS_GENE_NETWORK_NODE_FILE,
     PSS_INTERACTION_NETWORK_EDGE_FILE,
@@ -265,6 +267,127 @@ def download_pss(path, format, file, reactions=None, pathways=None, species=None
     else:
         download_if_missing(path, url)
     return path
+
+
+MODEL_EXTENSIONS = {"sbml": "xml", "tabularqual": "xlsx", "boolnet": "bnet"}
+'''File extensions of the pss-export model formats (their file ``"model"``).'''
+
+
+def selection_key(reactions, length=8):
+    '''A short key for a selection of reactions: the start of the SHA-256 of the sorted ids.
+
+    The same selection always gets the same key, whatever the order of `reactions`.
+
+    >>> selection_key(["rx00475", "rx00474"]) == selection_key(["rx00474", "rx00475"])
+    True
+    '''
+    return hashlib.sha256("|".join(sorted(as_list(reactions))).encode()).hexdigest()[:length]
+
+
+def model_file_name(reactions, format="tabularqual", model_fixes=True, extension=None):
+    '''The file name of the model of a reaction selection, as :func:`fetch_pss_model` saves it:
+    ``<format>/model[-with-model-fixes]-selection-<key>.<extension>``, with `key` from
+    :func:`selection_key`.
+
+    `extension` defaults to that of the format (:data:`MODEL_EXTENSIONS`).
+
+    >>> model_file_name(["rx00474", "rx00475"], model_fixes=False)
+    'tabularqual/model-selection-226d89c4.xlsx'
+    '''
+    if extension is None:
+        if format not in MODEL_EXTENSIONS:
+            raise ValueError(f"No known extension for format {format!r}: give one")
+        extension = MODEL_EXTENSIONS[format]
+    suffix = MODEL_FIXES_SUFFIX if model_fixes else ""
+    return f"{format}/model{suffix}-selection-{selection_key(reactions)}.{extension.lstrip('.')}"
+
+
+def fetch_pss_model(reactions, data_dir, format="tabularqual", model_fixes=True, base_url=SKM_URL,
+                    network=True, extension=None, overwrite=False):
+    '''The model of a selection of PSS reactions, and the interaction network, downloaded if missing.
+
+    Each selection gets its own file (:func:`model_file_name`), so a selection is downloaded once
+    and the files of several selections can share `data_dir`. Every file has a provenance record
+    (``<file>.json``, see :func:`download_pss`).
+
+    The source is an SKM web app (`base_url`: skm.nib.si by default, or e.g. a local one at
+    ``http://localhost:5000``), or, with ``base_url=None``, a folder of files made by a local
+    pss-export run under the same names; then a missing file is an error, not a download.
+
+    Parameters
+    ----------
+    reactions : str or iterable of str
+        The reaction ids of the selection.
+    data_dir : str or pathlib.Path
+        The folder of the files, one per source.
+    format : str
+        The pss-export model format (default ``"tabularqual"``; also ``"sbml"``, ``"boolnet"``).
+    model_fixes : bool
+        The model-fixes variant (default True).
+    base_url : str or None
+        The SKM web app to download from; None: don't download.
+    network : bool
+        Also the interaction network (default True).
+    extension : str, optional
+        The model's file extension, if not that of `format` (:data:`MODEL_EXTENSIONS`).
+    overwrite : bool
+        Download again even if the files exist.
+
+    Returns
+    -------
+    dict
+        Paths: ``"model"``; ``"model_nodes"``, pss-export's node table of the model, if there is
+        one (local pss-export runs write it, see :func:`read_pss_model_nodes`); with `network`,
+        ``"edges"`` and ``"nodes"`` of the interaction network.
+
+    Raises
+    ------
+    FileNotFoundError
+        With ``base_url=None``, if a file is missing.
+    '''
+    data_dir = Path(data_dir)
+    model = data_dir / model_file_name(reactions, format, model_fixes, extension)
+    files = {"model": model}
+    if network:
+        files["edges"] = data_dir / PSS_INTERACTION_NETWORK_EDGE_FILE
+        files["nodes"] = data_dir / PSS_INTERACTION_NETWORK_NODE_FILE
+    if base_url is None:
+        missing = [str(p) for p in files.values() if not p.exists()]
+        if missing:
+            raise FileNotFoundError(f"Missing PSS files (base_url=None: no download): {', '.join(missing)}")
+    else:
+        download_pss(model, format, "model", reactions=reactions, model_fixes=model_fixes,
+                     base_url=base_url, overwrite=overwrite)
+        if network:
+            for part in ("edges", "nodes"):
+                download_pss(files[part], "interaction-network", part, base_url=base_url, overwrite=overwrite)
+    model_nodes = model.with_name(model.stem + "-nodes.tsv")
+    if model_nodes.exists():
+        files["model_nodes"] = model_nodes
+    return files
+
+
+def read_pss_model_nodes(path):
+    '''Read pss-export's node table of a model: one row per model species, with its PSS node
+    (``node``), functional cluster, genes, reactions and components.
+
+    The list columns (genes, reactions, components) are lists, empty for none.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        E.g. ``fetch_pss_model(...)["model_nodes"]``.
+
+    Returns
+    -------
+    pandas.DataFrame
+    '''
+    lists = ("genes", "reactions", "components")
+    df = read_skm_table(path, list_columns=lists, bool_columns=("input",))
+    for c in lists:
+        if c in df.columns:
+            df[c] = df[c].map(lambda x: [v for v in x if v] if x else [])
+    return df
 
 
 # ---------------------------------------------------------------------------

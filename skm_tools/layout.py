@@ -49,7 +49,7 @@ def _place(targets, blocked_zero, penalty=1e-3):
 
 
 def layered_layout(g, layers, spine=(), dx=1.0, dy=1.0, compact=True, key=None, sweeps=4, heights=None,
-                   margin=None):
+                   margin=None, spine_layers=False):
     '''Positions in columns (layers), e.g. by distance from a start node, with a spine on one row.
 
     For a neighbourhood drawn as steps from a start node (``layers`` from
@@ -69,6 +69,12 @@ def layered_layout(g, layers, spine=(), dx=1.0, dy=1.0, compact=True, key=None, 
         Nodes on row 0 (y = 0), e.g. a chain with one node per layer. Nodes not in `layers`
         are ignored. If several share a layer, only the first (in `spine` order) is put on row
         0, the others are placed like the other nodes, with a warning.
+    spine_layers : bool
+        Put the spine nodes in layers 0, 1, 2, ... in `spine` order (their index in `spine`),
+        whatever `layers` says, so that a chain reads left to right, one node per column, even
+        where the network has a shortcut (e.g. a node of the chain 2 steps from the start in
+        `layers` but 5th in the chain). The other nodes keep their layers. Spine nodes not in
+        `layers` are still ignored.
     dx, dy : float
         Distance between columns and between rows (default 1).
     compact : bool
@@ -102,7 +108,16 @@ def layered_layout(g, layers, spine=(), dx=1.0, dy=1.0, compact=True, key=None, 
     >>> g = nx.DiGraph([("A", "B"), ("B", "C"), ("B", "D"), ("D", "E")])
     >>> layered_layout(g, {"A": 0, "B": 1, "C": 2, "D": 2, "E": 5}, spine=["A", "B", "C"])
     {'A': (0.0, 0.0), 'B': (1.0, 0.0), 'C': (2.0, 0.0), 'D': (2.0, 1.0), 'E': (3.0, 1.0)}
+
+    With a shortcut A -> C, the chain A, B, C still takes a column each with `spine_layers`:
+
+    >>> g.add_edge("A", "C")
+    >>> pos = layered_layout(g, {"A": 0, "B": 1, "C": 1, "D": 2}, spine=["A", "B", "C"], spine_layers=True)
+    >>> pos["C"], pos["D"]
+    ((2.0, 0.0), (2.0, 1.0))
     '''
+    if spine_layers:
+        layers = {**layers, **{n: i for i, n in enumerate(spine) if n in layers}}
     nodes = resolve_nodes(g, list(layers))[0]
     key = key or _default_key(g)
     values = sorted({layers[n] for n in nodes})

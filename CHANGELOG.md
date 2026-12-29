@@ -11,6 +11,11 @@ Versions are tagged `v<version>`. The `publication` branch is skm-tools as used 
   `ckn_url`, `translation_url` build the URLs. Every download gets a provenance record next to
   the file, `<file>.json` (URL, date, sha256, the server's file name with the export date and its
   `Last-Modified` time, the skm-tools version); `utils.write_provenance` / `read_provenance` for files made otherwise.
+- `pss.fetch_pss_model`: the model of a reaction selection and the interaction network, from an
+  SKM web app or a folder of local pss-export files, cached under a key of the selection
+  (`selection_key`, `model_file_name`); `pss.read_pss_model_nodes` reads pss-export's node table of
+  a model. `skm_download_urls.pss_explorer_url`: a PSS Explorer link showing some reactions,
+  clusters or nodes.
 - `neighbors.annotated_neighborhood`: the nodes reached from start nodes that carry an
   annotation (e.g. the ABA pathway), optionally only through annotated nodes.
   `utils.find_nodes` (nodes by attribute values, list attributes included) and
@@ -23,7 +28,8 @@ Versions are tagged `v<version>`. The `publication` branch is skm-tools as used 
   blocks to check a network against differential expression calls.
 - New module `skm_tools.layout`: `layered_layout`, columns by layer (e.g. steps from a start
   node), a spine row, columns ordered to keep edges short, rows spaced for the room nodes need
-  (`heights`, e.g. images under the nodes).
+  (`heights`, e.g. images under the nodes), a chain on the spine one column per node
+  (`spine_layers`).
 - `cytoscape_utils.cytoscape_available`: a quick check that Cytoscape (3.10+) is reachable, for
   notebooks that also run headless.
 - New module `skm_tools.genomics`: variants (e.g. GWAS SNPs) to genes of a GFF3 annotation, pure

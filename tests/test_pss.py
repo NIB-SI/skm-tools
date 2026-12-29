@@ -1134,3 +1134,75 @@ def test_regulators():
     assert regulators(g, "PYL", reaction_types=None).reaction_id.tolist() == ["rx3"]
     assert len(regulators(g, "PP2C", reaction_types="protein deactivation")) == 1
     assert regulators(g, "ABF").empty
+
+
+class TestFetchPssModel:
+    def _fake(self):
+        calls = []
+
+        def fake(url, path, **extra):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x")
+            calls.append(url)
+        return fake, calls
+
+    def test_downloads_once_with_selection_names(self, tmp_path):
+        from skm_tools.pss import fetch_pss_model, selection_key
+        fake, calls = self._fake()
+        with patch("skm_tools.pss.download", side_effect=fake):
+            files = fetch_pss_model(["rx2", "rx1"], tmp_path, base_url="http://localhost:5000")
+            again = fetch_pss_model(["rx1", "rx2"], tmp_path, base_url="http://localhost:5000")
+        assert files == again
+        key = selection_key(["rx1", "rx2"])
+        assert files["model"] == tmp_path / "tabularqual" / f"model-with-model-fixes-selection-{key}.xlsx"
+        assert files["edges"] == tmp_path / "pss-public-interaction-network-edges.tsv"
+        assert files["nodes"] == tmp_path / "pss-public-interaction-network-nodes.tsv"
+        assert "model_nodes" not in files
+        assert calls == [
+            "http://localhost:5000/downloads/pss/public/live/tabularqual/model-with-model-fixes?reactions=rx1%7Crx2",
+            "http://localhost:5000/downloads/pss/public/live/interaction-network/edges",
+            "http://localhost:5000/downloads/pss/public/live/interaction-network/nodes"]
+
+    def test_format_without_network(self, tmp_path):
+        from skm_tools.pss import fetch_pss_model
+        fake, calls = self._fake()
+        with patch("skm_tools.pss.download", side_effect=fake):
+            files = fetch_pss_model("rx1", tmp_path, format="boolnet", model_fixes=False, network=False)
+        assert list(files) == ["model"]
+        assert files["model"].parent.name == "boolnet" and files["model"].suffix == ".bnet"
+        assert files["model"].name.startswith("model-selection-")
+        assert calls == ["https://skm.nib.si/downloads/pss/public/live/boolnet/model?reactions=rx1"]
+
+    def test_unknown_format_needs_extension(self, tmp_path):
+        from skm_tools.pss import model_file_name
+        with pytest.raises(ValueError):
+            model_file_name("rx1", format="sbgn")
+        assert model_file_name("rx1", format="sbgn", extension=".xml").endswith(".xml")
+
+    def test_local_folder(self, tmp_path):
+        from skm_tools.pss import fetch_pss_model, model_file_name
+        with pytest.raises(FileNotFoundError, match="model-with-model-fixes-selection"):
+            fetch_pss_model(["rx1"], tmp_path, base_url=None)
+        model = tmp_path / model_file_name(["rx1"])
+        model.parent.mkdir()
+        for p in (model, model.with_name(model.stem + "-nodes.tsv"),
+                  tmp_path / "pss-public-interaction-network-edges.tsv",
+                  tmp_path / "pss-public-interaction-network-nodes.tsv"):
+            p.write_text("x")
+        with patch("skm_tools.pss.download") as mock_dl:
+            files = fetch_pss_model(["rx1"], tmp_path, base_url=None)
+        mock_dl.assert_not_called()
+        assert files["model_nodes"].name == model.stem + "-nodes.tsv"
+
+
+def test_read_pss_model_nodes(tmp_path):
+    from skm_tools.pss import read_pss_model_nodes
+    path = tmp_path / "model-nodes.tsv"
+    path.write_text("id\tname\tnode\tfunctional_cluster\tinput\treactions\tcomponents\tgenes\n"
+                    "s_ABA\tABA\tABA\t\tTrue\t\t\t\n"
+                    "s_ABF\tAREB/ABF\tAREB/ABF[fc00397]\tfc00397\tFalse\trx1|rx2\t\tAT1G49720|AT3G19290\n")
+    df = read_pss_model_nodes(path)
+    assert df.genes.tolist() == [[], ["AT1G49720", "AT3G19290"]]
+    assert df.reactions.tolist() == [[], ["rx1", "rx2"]]
+    assert df.input.tolist() == [True, False]
+    assert df.functional_cluster.tolist() == [None, "fc00397"]

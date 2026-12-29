@@ -74,3 +74,16 @@ def test_layered_layout_heights_keep_order_and_margin():
     assert order(pos) == order(plain)
     ys = sorted(pos[n][1] for n in "abc")
     assert [round(b - a, 9) for a, b in zip(ys, ys[1:])] == [3.1, 3.1]
+
+
+def test_layered_layout_spine_layers():
+    # RD29 is 2 steps from ABA by a shortcut, but 4th in the chain
+    g = nx.DiGraph([("ABA", "PYL"), ("PYL", "PP2C"), ("PP2C", "RD29"), ("ABA", "RD29"), ("RD29", "X")])
+    layers = {"ABA": 0, "PYL": 1, "PP2C": 2, "RD29": 1, "X": 2}
+    plain = layered_layout(g, layers, spine=["ABA", "PYL", "PP2C", "RD29"])
+    assert plain["RD29"][0] == 1.0 and plain["RD29"][1] != 0.0     # shares PYL's column, off the spine
+    pos = layered_layout(g, layers, spine=["ABA", "PYL", "PP2C", "RD29", "missing"], spine_layers=True)
+    assert [pos[n] for n in ["ABA", "PYL", "PP2C", "RD29"]] == [(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (3.0, 0.0)]
+    assert pos["X"][0] == 2.0                                     # keeps its layer
+    assert "missing" not in pos
+    assert layers["RD29"] == 1                                    # not changed in place

@@ -5,7 +5,7 @@ that change between exports (the export date of PSS, the version of the translat
 
 The constants are the URLs on skm.nib.si; the functions build the same URLs for any SKM web
 app (`base_url`, e.g. a local one at ``http://localhost:5000``), and PSS URLs for a selection
-of reactions or pathways.
+of reactions or pathways. :func:`pss_explorer_url` links to the PSS Explorer.
 '''
 
 from urllib.parse import urlencode
@@ -119,3 +119,54 @@ def translation_url(species, base_url=SKM_URL):
     'https://skm.nib.si/downloads/translations/stu'
     '''
     return f'{_base(base_url)}/downloads/translations/{species}'
+
+
+PSS_EXPLORER_MAX_IDS = 20
+'''The most nodes, reactions and clusters the PSS Explorer searches for at once (the web app's graph API).'''
+
+
+def pss_explorer_url(reactions=None, clusters=None, nodes=None, base_url=SKM_URL, neighbourhood=True,
+                     directed=False):
+    '''A link to the PSS Explorer (``<base_url>/biomine/``) showing some reactions, functional
+    clusters or nodes.
+
+    With `neighbourhood` (default), the Explorer shows their neighbourhood: for reactions, just
+    those reactions with their participants. Otherwise it shows the shortest paths between them.
+
+    Parameters
+    ----------
+    reactions : str or iterable of str, optional
+        Reaction ids, e.g. ``"rx00474"``.
+    clusters : str or iterable of str, optional
+        Functional cluster ids, e.g. ``"fc00313"``.
+    nodes : str or iterable of str, optional
+        Node names (as in the Explorer's search box).
+    base_url : str
+        The SKM web app (default skm.nib.si), e.g. ``"http://localhost:5000"``.
+    neighbourhood : bool
+        Force a neighbourhood search (default True).
+    directed : bool
+        Directed search (default False).
+
+    Raises
+    ------
+    ValueError
+        For more than :data:`PSS_EXPLORER_MAX_IDS` ids in all, which the Explorer refuses, or none.
+
+    Examples
+    --------
+    >>> pss_explorer_url(["rx00474", "rx00475"])
+    'https://skm.nib.si/biomine/?force_neighbourhood=true&reaction_id=rx00474&reaction_id=rx00475'
+    '''
+    def ids(x):
+        return [] if x is None else [x] if isinstance(x, str) else list(x)
+
+    query = [(key, v) for key, values in (("reaction_id", reactions), ("functional_cluster_id", clusters),
+                                          ("node", nodes)) for v in ids(values)]
+    if not query:
+        raise ValueError("No reactions, clusters or nodes given")
+    if len(query) > PSS_EXPLORER_MAX_IDS:
+        raise ValueError(f"The PSS Explorer takes at most {PSS_EXPLORER_MAX_IDS} ids, not {len(query)}: "
+                         "split them over several links")
+    flags = [("directed_search", "true")] * directed + [("force_neighbourhood", "true")] * neighbourhood
+    return f'{_base(base_url)}/biomine/?{urlencode(flags + query)}'

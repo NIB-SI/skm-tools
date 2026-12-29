@@ -224,6 +224,14 @@ a core signalling chain) on the middle row, and orders each column so that edges
    core = ["ABA", "PYL[fc00313]", "PP2C[fc00286]", "SNRK2[fc00318]", "AREB/ABF[fc00397]"]
    cu.layout_from_coords(layered_layout(pss, steps, spine=core, dx=1.6, dy=0.8), scale=120, network=suid)
 
+Where the network has a shortcut, e.g. RD29 reached in 2 steps although it is 6th in the core
+chain, ``spine_layers=True`` gives the chain one column per node in its order, while the other
+nodes keep their steps:
+
+.. code-block:: python
+
+   pos = layered_layout(pss, steps, spine=core + ["RD29[fc00192]"], spine_layers=True)
+
 With images under the nodes (see below), ``heights`` gives the room each node needs below it, in
 layout units: the image height in pixels divided by the ``scale`` of ``layout_from_coords``.
 A gap grows only where an image needs more than the usual spacing (plus ``margin``, default
