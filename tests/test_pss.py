@@ -1207,11 +1207,10 @@ class TestFetchPssModel:
         from skm_tools.utils import read_provenance
         with pytest.raises(FileNotFoundError, match="model-with-model-fixes.xlsx"):
             fetch_pss_model(["rx1"], tmp_path, base_url=None)
-        tq = self._local(tmp_path, ["rx1", "rx2"], ["rx2", "rx1"])
+        self._local(tmp_path, ["rx1", "rx2"], ["rx2", "rx1"])
         with patch("skm_tools.pss.download") as mock_dl:
             files = fetch_pss_model(["rx1", "rx2"], tmp_path, base_url=None)
         mock_dl.assert_not_called()
-        assert "model_nodes" not in files           # TabularQual has no node file
         assert read_provenance(files["model"])["reactions"] == ["rx2", "rx1"]
         assert read_provenance(files["edges"]) is None
         assert "other reactions" not in caplog.text
@@ -1221,26 +1220,3 @@ class TestFetchPssModel:
         self._local(tmp_path, ["rx1", "rx2"], ["rx1"])
         fetch_pss_model(["rx1", "rx2"], tmp_path, base_url=None)
         assert "other reactions" in caplog.text and "rx2" in caplog.text
-
-    def test_boolnet_model_nodes_if_present(self, tmp_path):
-        from skm_tools.pss import fetch_pss_model, selection_key
-        fake, calls = self._fake()
-        with patch("skm_tools.pss.download", side_effect=fake):
-            files = fetch_pss_model("rx1", tmp_path, format="boolnet", network=False)
-            assert "model_nodes" not in files and len(calls) == 1     # the node file is not downloaded
-            nodes = tmp_path / f"selection-{selection_key('rx1')}" / "boolnet" / "nodes-with-model-fixes.tsv"
-            nodes.write_text("x")
-            assert fetch_pss_model("rx1", tmp_path, format="boolnet", network=False)["model_nodes"] == nodes
-
-
-def test_read_pss_model_nodes(tmp_path):
-    from skm_tools.pss import read_pss_model_nodes
-    path = tmp_path / "model-nodes.tsv"
-    path.write_text("id\tname\tnode\tfunctional_cluster\tinput\treactions\tcomponents\tgenes\n"
-                    "s_ABA\tABA\tABA\t\tTrue\t\t\t\n"
-                    "s_ABF\tAREB/ABF\tAREB/ABF[fc00397]\tfc00397\tFalse\trx1|rx2\t\tAT1G49720|AT3G19290\n")
-    df = read_pss_model_nodes(path)
-    assert df.genes.tolist() == [[], ["AT1G49720", "AT3G19290"]]
-    assert df.reactions.tolist() == [[], ["rx1", "rx2"]]
-    assert df.input.tolist() == [True, False]
-    assert df.functional_cluster.tolist() == [None, "fc00397"]

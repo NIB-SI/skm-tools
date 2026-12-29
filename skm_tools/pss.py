@@ -372,8 +372,7 @@ def fetch_pss_model(reactions, data_dir, format="tabularqual", model_fixes=True,
     Returns
     -------
     dict
-        Paths: ``"model"``; ``"model_nodes"``, the node table of a BoolNet model, if it is there
-        (it is not downloaded; see :func:`read_pss_model_nodes`); with `network`, ``"edges"`` and ``"nodes"`` of the
+        Paths: ``"model"``; with `network`, ``"edges"`` and ``"nodes"`` of the
         interaction network (for :func:`pss_interaction_network_to_networkx`).
 
     Raises
@@ -402,35 +401,7 @@ def fetch_pss_model(reactions, data_dir, format="tabularqual", model_fixes=True,
         if network:
             for part in ("edges", "nodes"):
                 download_pss(files[part], "interaction-network", part, base_url=base_url, overwrite=overwrite)
-    if (format, "nodes") in EXPORT_FILE_EXTENSIONS:
-        model_nodes = export_file_path(selection, format, "nodes", model_fixes=model_fixes)
-        if model_nodes.exists():
-            files["model_nodes"] = model_nodes
     return files
-
-
-def read_pss_model_nodes(path):
-    '''Read pss-export's node table of a model (the ``nodes`` file of the BoolNet export): one
-    row per model species, with its PSS node (``node``), functional cluster, genes, reactions and
-    components.
-
-    The list columns (genes, reactions, components) are lists, empty for none.
-
-    Parameters
-    ----------
-    path : str or pathlib.Path
-        E.g. ``fetch_pss_model(...)["model_nodes"]``.
-
-    Returns
-    -------
-    pandas.DataFrame
-    '''
-    lists = ("genes", "reactions", "components")
-    df = read_skm_table(path, list_columns=lists, bool_columns=("input",))
-    for c in lists:
-        if c in df.columns:
-            df[c] = df[c].map(lambda x: [v for v in x if v] if x else [])
-    return df
 
 
 # ---------------------------------------------------------------------------
