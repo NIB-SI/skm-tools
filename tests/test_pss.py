@@ -1146,18 +1146,17 @@ class TestFetchPssModel:
             calls.append(url)
         return fake, calls
 
-    def test_downloads_once_with_selection_names(self, tmp_path):
+    def test_downloads_once_in_export_layout(self, tmp_path):
         from skm_tools.pss import fetch_pss_model, selection_key
         fake, calls = self._fake()
         with patch("skm_tools.pss.download", side_effect=fake):
             files = fetch_pss_model(["rx2", "rx1"], tmp_path, base_url="http://localhost:5000")
             again = fetch_pss_model(["rx1", "rx2"], tmp_path, base_url="http://localhost:5000")
         assert files == again
-        key = selection_key(["rx1", "rx2"])
-        assert files["model"] == tmp_path / "tabularqual" / f"model-with-model-fixes-selection-{key}.xlsx"
-        assert files["edges"] == tmp_path / "pss-public-interaction-network-edges.tsv"
-        assert files["nodes"] == tmp_path / "pss-public-interaction-network-nodes.tsv"
-        assert "model_nodes" not in files
+        selection = tmp_path / f"selection-{selection_key(['rx1', 'rx2'])}"
+        assert files == {"model": selection / "tabularqual" / "model-with-model-fixes.xlsx",
+                         "edges": tmp_path / "all" / "interaction-network" / "edges.tsv",
+                         "nodes": tmp_path / "all" / "interaction-network" / "nodes.tsv"}
         assert calls == [
             "http://localhost:5000/downloads/pss/public/live/tabularqual/model-with-model-fixes?reactions=rx1%7Crx2",
             "http://localhost:5000/downloads/pss/public/live/interaction-network/edges",
@@ -1169,30 +1168,61 @@ class TestFetchPssModel:
         with patch("skm_tools.pss.download", side_effect=fake):
             files = fetch_pss_model("rx1", tmp_path, format="boolnet", model_fixes=False, network=False)
         assert list(files) == ["model"]
-        assert files["model"].parent.name == "boolnet" and files["model"].suffix == ".bnet"
-        assert files["model"].name.startswith("model-selection-")
+        assert files["model"].relative_to(tmp_path).parts[1:] == ("boolnet", "model.bnet")
         assert calls == ["https://skm.nib.si/downloads/pss/public/live/boolnet/model?reactions=rx1"]
 
-    def test_unknown_format_needs_extension(self, tmp_path):
-        from skm_tools.pss import model_file_name
+    def test_export_file_path(self, tmp_path):
+        from skm_tools.pss import export_file_path
+        assert export_file_path(tmp_path, "gene-network", "edges", species="ath") == \
+            tmp_path / "gene-network" / "ath" / "edges.tsv"
+        assert export_file_path(tmp_path, "boolnet", "nodes", model_fixes=True).name == "nodes-with-model-fixes.tsv"
         with pytest.raises(ValueError):
-            model_file_name("rx1", format="sbgn")
-        assert model_file_name("rx1", format="sbgn", extension=".xml").endswith(".xml")
+            export_file_path(tmp_path, "tabularqual", "map")
+        assert export_file_path(tmp_path, "new", "x", extension=".csv").name == "x.csv"
 
-    def test_local_folder(self, tmp_path):
-        from skm_tools.pss import fetch_pss_model, model_file_name
-        with pytest.raises(FileNotFoundError, match="model-with-model-fixes-selection"):
-            fetch_pss_model(["rx1"], tmp_path, base_url=None)
-        model = tmp_path / model_file_name(["rx1"])
-        model.parent.mkdir()
-        for p in (model, model.with_name(model.stem + "-nodes.tsv"),
-                  tmp_path / "pss-public-interaction-network-edges.tsv",
-                  tmp_path / "pss-public-interaction-network-nodes.tsv"):
+    def test_export_file_path_as_pss_export(self, tmp_path):
+        folder = pytest.importorskip("pss_export.folder")
+        from pss_export.formats import FORMATS
+        from skm_tools.pss import EXPORT_FILE_EXTENSIONS, export_file_path
+        assert set(EXPORT_FILE_EXTENSIONS) == {(k, f.name) for k, fmt in FORMATS.items() for f in fmt.files}
+        for k, f in EXPORT_FILE_EXTENSIONS:
+            for fixes in (False, True):
+                assert export_file_path(tmp_path, k, f, model_fixes=fixes) == \
+                    folder.file_path(tmp_path, k, f, model_fixes=fixes)
+
+    def _local(self, tmp_path, reactions, recorded):
+        import json
+        from skm_tools.pss import selection_key
+        tq = tmp_path / f"selection-{selection_key(reactions)}" / "tabularqual"
+        net = tmp_path / "all" / "interaction-network"
+        for p in (tq / "model-with-model-fixes.xlsx", tq / "nodes-with-model-fixes.tsv", net / "edges.tsv",
+                  net / "nodes.tsv"):
+            p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text("x")
+        (tq / "provenance-with-model-fixes.json").write_text(json.dumps(
+            {"reactions": recorded, "files": [{"file": "model-with-model-fixes.xlsx"},
+                                              {"file": "nodes-with-model-fixes.tsv"}]}))
+        return tq
+
+    def test_local_folder(self, tmp_path, caplog):
+        from skm_tools.pss import fetch_pss_model
+        from skm_tools.utils import read_provenance
+        with pytest.raises(FileNotFoundError, match="model-with-model-fixes.xlsx"):
+            fetch_pss_model(["rx1"], tmp_path, base_url=None)
+        tq = self._local(tmp_path, ["rx1", "rx2"], ["rx2", "rx1"])
         with patch("skm_tools.pss.download") as mock_dl:
-            files = fetch_pss_model(["rx1"], tmp_path, base_url=None)
+            files = fetch_pss_model(["rx1", "rx2"], tmp_path, base_url=None)
         mock_dl.assert_not_called()
-        assert files["model_nodes"].name == model.stem + "-nodes.tsv"
+        assert files["model_nodes"] == tq / "nodes-with-model-fixes.tsv"
+        assert read_provenance(files["model"])["reactions"] == ["rx2", "rx1"]
+        assert read_provenance(files["edges"]) is None
+        assert "other reactions" not in caplog.text
+
+    def test_local_folder_other_reactions(self, tmp_path, caplog):
+        from skm_tools.pss import fetch_pss_model
+        self._local(tmp_path, ["rx1", "rx2"], ["rx1"])
+        fetch_pss_model(["rx1", "rx2"], tmp_path, base_url=None)
+        assert "other reactions" in caplog.text and "rx2" in caplog.text
 
 
 def test_read_pss_model_nodes(tmp_path):

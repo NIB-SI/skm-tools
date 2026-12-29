@@ -137,3 +137,19 @@ def test_find_nodes():
     assert find_nodes(g, all_pathways="JA", node_type="Metabolite") == []
     assert find_nodes(g, node_type=["Metabolite", "PlantCoding"]) == ["a", "b", "c"]
     assert find_nodes(g, missing_attribute="x") == []
+
+
+def test_read_provenance_of_pss_export_folder(tmp_path):
+    import json
+    from skm_tools.utils import read_provenance, write_provenance
+    (tmp_path / "model.xlsx").write_text("x")
+    (tmp_path / "model-with-model-fixes.xlsx").write_text("x")
+    (tmp_path / "other.tsv").write_text("x")
+    (tmp_path / "provenance.json").write_text(json.dumps({"format": "plain", "files": [{"file": "model.xlsx"}]}))
+    (tmp_path / "provenance-with-model-fixes.json").write_text(
+        json.dumps({"format": "fixed", "files": [{"file": "model-with-model-fixes.xlsx"}]}))
+    assert read_provenance(tmp_path / "model.xlsx")["format"] == "plain"
+    assert read_provenance(tmp_path / "model-with-model-fixes.xlsx")["format"] == "fixed"
+    assert read_provenance(tmp_path / "other.tsv") is None            # not listed
+    write_provenance(tmp_path / "model.xlsx", "elsewhere")               # the file's own record wins
+    assert read_provenance(tmp_path / "model.xlsx")["origin"] == "elsewhere"

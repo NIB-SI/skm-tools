@@ -338,9 +338,23 @@ def write_provenance(path, origin, **extra):
 
 
 def read_provenance(path):
-    '''The provenance record of a file (see :func:`write_provenance`), or None if it has none.'''
+    '''The provenance record of a file, or None if it has none.
+
+    The record is ``<path>.json`` (see :func:`write_provenance`, :func:`download`), or else the
+    record pss-export's ``export_to_folder`` writes for the files of a format,
+    ``provenance[-with-model-fixes].json`` in the same folder, if it lists the file.
+    '''
+    path = Path(path)
     record = provenance_path(path)
-    return json.loads(record.read_text()) if record.exists() else None
+    if record.exists():
+        return json.loads(record.read_text())
+    suffix = "-with-model-fixes" if path.stem.endswith("-with-model-fixes") else ""
+    folder_record = path.with_name(f"provenance{suffix}.json")
+    if folder_record.exists():
+        data = json.loads(folder_record.read_text())
+        if any(f.get("file") == path.name for f in data.get("files") or []):
+            return data
+    return None
 
 
 def contrast_color(color):

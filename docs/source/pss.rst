@@ -92,23 +92,31 @@ reactions or pathways, which the web app exports on request; the record lists th
 :func:`~skm_tools.skm_download_urls.pss_url` builds the URLs (format, file, species, access,
 release, selection).
 
-:func:`~skm_tools.pss.fetch_pss_model` does this for a model and keeps the files of several
-selections apart: each selection is saved under a short hash of its reaction ids
-(``tabularqual/model-with-model-fixes-selection-<key>.xlsx``), next to the interaction network,
-and downloaded only once. With ``base_url=None`` it reads a folder of files made under the same
-names by a local pss-export run, and a missing file is an error instead of a download.
-:func:`~skm_tools.pss.read_pss_model_nodes` reads the node table such a run writes next to the
-model (species, PSS node, cluster, genes).
+:func:`~skm_tools.pss.fetch_pss_model` does this for a model, next to the interaction network,
+in the folder layout of pss-export's ``export_to_folder`` (and of the web app's download URLs):
+one folder per selection, named by a short hash of its reaction ids, and one for all of PSS::
+
+   data/pss-production/selection-<key>/tabularqual/model-with-model-fixes.xlsx
+   data/pss-production/all/interaction-network/edges.tsv, nodes.tsv
+
+A selection is downloaded only once. With ``base_url=None`` it reads a folder made by local
+pss-export runs (``export_to_folder("data/pss-local/selection-<key>", ...)`` and
+``export_to_folder("data/pss-local/all", ["interaction-network"])``), and a missing file is an
+error instead of a download. :func:`~skm_tools.utils.read_provenance` reads the provenance of
+both (a download's ``<file>.json``, pss-export's ``provenance[-with-model-fixes].json``), and
+:func:`~skm_tools.pss.read_pss_model_nodes` the node table pss-export writes next to the model
+(species, PSS node, cluster, genes).
 
 .. code-block:: python
 
-   from skm_tools.pss import fetch_pss_model
+   from skm_tools.pss import fetch_pss_model, pss_interaction_network_to_networkx
 
    reactions = ["rx00474", "rx00475", "rx00476"]
    files = fetch_pss_model(reactions, "data/pss-production")              # skm.nib.si
    files = fetch_pss_model(reactions, "data/pss-skm-local", base_url=LOCAL)
    files = fetch_pss_model(reactions, "data/pss-local", base_url=None)    # pss-export's files
-   files["model"], files["edges"], files["nodes"]
+   pss = pss_interaction_network_to_networkx(files["edges"], files["nodes"])
+   read_provenance(files["model"])
 
 :func:`~skm_tools.skm_download_urls.pss_explorer_url` links to the PSS Explorer showing some
 reactions with their participants (at most 20 ids per link, as the Explorer allows), e.g. to

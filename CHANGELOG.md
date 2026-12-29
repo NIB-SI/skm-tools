@@ -12,9 +12,10 @@ Versions are tagged `v<version>`. The `publication` branch is skm-tools as used 
   the file, `<file>.json` (URL, date, sha256, the server's file name with the export date and its
   `Last-Modified` time, the skm-tools version); `utils.write_provenance` / `read_provenance` for files made otherwise.
 - `pss.fetch_pss_model`: the model of a reaction selection and the interaction network, from an
-  SKM web app or a folder of local pss-export files, cached under a key of the selection
-  (`selection_key`, `model_file_name`); `pss.read_pss_model_nodes` reads pss-export's node table of
-  a model. `skm_download_urls.pss_explorer_url`: a PSS Explorer link showing some reactions,
+  SKM web app or a folder of local pss-export files, in the folder layout of pss-export's
+  `export_to_folder` (`pss.export_file_path`), one folder per selection (`selection_key`);
+  `pss.read_pss_model_nodes` reads pss-export's node table of a model, and `utils.read_provenance`
+  also pss-export's provenance records. `skm_download_urls.pss_explorer_url`: a PSS Explorer link showing some reactions,
   clusters or nodes.
 - `neighbors.annotated_neighborhood`: the nodes reached from start nodes that carry an
   annotation (e.g. the ABA pathway), optionally only through annotated nodes.
