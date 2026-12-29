@@ -153,3 +153,17 @@ def test_read_provenance_of_pss_export_folder(tmp_path):
     assert read_provenance(tmp_path / "other.tsv") is None            # not listed
     write_provenance(tmp_path / "model.xlsx", "elsewhere")               # the file's own record wins
     assert read_provenance(tmp_path / "model.xlsx")["origin"] == "elsewhere"
+
+
+def test_read_provenance_of_pss_export_folder_common_keys(tmp_path):
+    import json
+    from skm_tools.utils import read_provenance
+    (tmp_path / "edges.tsv").write_text("x")
+    (tmp_path / "provenance.json").write_text(json.dumps({
+        "pss_export_version": "0.5.0", "database": "bolt://localhost:7687", "exported": "2026-12-29T10:00:00",
+        "note": "dev DB", "files": [{"file": "nodes.tsv", "sha256": "n"}, {"file": "edges.tsv", "sha256": "e"}]}))
+    record = read_provenance(tmp_path / "edges.tsv")
+    assert {k: record[k] for k in ("file", "origin", "date", "sha256", "note")} == {
+        "file": "edges.tsv", "origin": "pss-export 0.5.0, bolt://localhost:7687", "date": "2026-12-29T10:00:00",
+        "sha256": "e", "note": "dev DB"}
+    assert record["pss_export_version"] == "0.5.0" and len(record["files"]) == 2

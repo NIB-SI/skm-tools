@@ -15,7 +15,7 @@ Versions are tagged `v<version>`. The `publication` branch is skm-tools as used 
   SKM web app or a folder of local pss-export files, in the folder layout of pss-export's
   `export_to_folder` (`pss.export_file_path`), one folder per selection (`selection_key`);
   `pss.read_pss_model_nodes` reads pss-export's node table of a model, and `utils.read_provenance`
-  also pss-export's provenance records. `skm_download_urls.pss_explorer_url`: a PSS Explorer link showing some reactions,
+  also pss-export's provenance records, with the same file, origin, date and sha256 keys as a download's. `skm_download_urls.pss_explorer_url`: a PSS Explorer link showing some reactions,
   clusters or nodes.
 - `neighbors.annotated_neighborhood`: the nodes reached from start nodes that carry an
   annotation (e.g. the ABA pathway), optionally only through annotated nodes.

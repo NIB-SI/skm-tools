@@ -342,7 +342,10 @@ def read_provenance(path):
 
     The record is ``<path>.json`` (see :func:`write_provenance`, :func:`download`), or else the
     record pss-export's ``export_to_folder`` writes for the files of a format,
-    ``provenance[-with-model-fixes].json`` in the same folder, if it lists the file.
+    ``provenance[-with-model-fixes].json`` in the same folder, if it lists the file. A
+    pss-export record keeps its keys and gets those of :func:`write_provenance` too, so both
+    kinds can be shown alike: ``file`` (this file's name), ``origin`` (``"pss-export <version>,
+    <database>"``), ``date`` (``exported``) and ``sha256`` (this file's entry in ``files``).
     '''
     path = Path(path)
     record = provenance_path(path)
@@ -352,7 +355,14 @@ def read_provenance(path):
     folder_record = path.with_name(f"provenance{suffix}.json")
     if folder_record.exists():
         data = json.loads(folder_record.read_text())
-        if any(f.get("file") == path.name for f in data.get("files") or []):
+        entry = next((f for f in data.get("files") or [] if f.get("file") == path.name), None)
+        if entry is not None:
+            origin = ", ".join(str(data[k]) for k in ("pss_export_version", "database") if data.get(k))
+            common = {"file": path.name, "origin": f"pss-export {origin}" if origin else "pss-export",
+                      "date": data.get("exported"), "sha256": entry.get("sha256")}
+            for k, v in common.items():
+                if v is not None:
+                    data.setdefault(k, v)
             return data
     return None
 
