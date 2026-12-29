@@ -272,7 +272,7 @@ def download_pss(path, format, file, reactions=None, pathways=None, species=None
 
 EXPORT_FILE_EXTENSIONS = {
     ("sbml", "model"): "xml",
-    ("tabularqual", "model"): "xlsx", ("tabularqual", "nodes"): "tsv",
+    ("tabularqual", "model"): "xlsx",
     ("sbgn", "map"): "sbgn", ("sbgn-newt", "map"): "sbgn",
     ("boolnet", "model"): "bnet", ("boolnet", "nodes"): "tsv",
     ("reaction-graph", "edges"): "tsv", ("reaction-graph", "nodes"): "tsv",
@@ -340,7 +340,6 @@ def fetch_pss_model(reactions, data_dir, format="tabularqual", model_fixes=True,
     (:func:`selection_key`), and one for all of PSS::
 
         <data_dir>/selection-<key>/tabularqual/model-with-model-fixes.xlsx
-        <data_dir>/selection-<key>/tabularqual/nodes-with-model-fixes.tsv    (if there is one)
         <data_dir>/all/interaction-network/edges.tsv, nodes.tsv
 
     So a selection is downloaded once, several selections share `data_dir`, and a local
@@ -373,8 +372,8 @@ def fetch_pss_model(reactions, data_dir, format="tabularqual", model_fixes=True,
     Returns
     -------
     dict
-        Paths: ``"model"``; ``"model_nodes"``, the node table of the model, if there is one
-        (see :func:`read_pss_model_nodes`); with `network`, ``"edges"`` and ``"nodes"`` of the
+        Paths: ``"model"``; ``"model_nodes"``, the node table of a BoolNet model, if it is there
+        (it is not downloaded; see :func:`read_pss_model_nodes`); with `network`, ``"edges"`` and ``"nodes"`` of the
         interaction network (for :func:`pss_interaction_network_to_networkx`).
 
     Raises
@@ -411,8 +410,9 @@ def fetch_pss_model(reactions, data_dir, format="tabularqual", model_fixes=True,
 
 
 def read_pss_model_nodes(path):
-    '''Read pss-export's node table of a model: one row per model species, with its PSS node
-    (``node``), functional cluster, genes, reactions and components.
+    '''Read pss-export's node table of a model (the ``nodes`` file of the BoolNet export): one
+    row per model species, with its PSS node (``node``), functional cluster, genes, reactions and
+    components.
 
     The list columns (genes, reactions, components) are lists, empty for none.
 

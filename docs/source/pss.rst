@@ -104,8 +104,8 @@ pss-export runs (``export_to_folder("data/pss-local/selection-<key>", ...)`` and
 ``export_to_folder("data/pss-local/all", ["interaction-network"])``), and a missing file is an
 error instead of a download. :func:`~skm_tools.utils.read_provenance` reads the provenance of
 both (a download's ``<file>.json``, pss-export's ``provenance[-with-model-fixes].json``), and
-:func:`~skm_tools.pss.read_pss_model_nodes` the node table pss-export writes next to the model
-(species, PSS node, cluster, genes).
+:func:`~skm_tools.pss.read_pss_model_nodes` the node table of a BoolNet export (species, PSS
+node, cluster, genes).
 
 .. code-block:: python
 
