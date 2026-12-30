@@ -248,3 +248,75 @@ def _value(x):
     if x is None or (isinstance(x, float) and math.isnan(x)) or pd.isna(x):
         return None
     return x.item() if hasattr(x, "item") else x
+
+
+def node_calls(g, calls, columns, match_attribute=None, nodes=None, up="up", down="down"):
+    '''Per node, how many of its genes are called up or down in each condition.
+
+    For checks of a network against differential expression calls: which nodes respond, in which
+    conditions, and which are measured but don't. E.g. the responding nodes outside a
+    neighbourhood of interest, or the responding nodes that nothing in the network regulates
+    at the transcript level (with :func:`skm_tools.pss.regulators`).
+
+    Parameters
+    ----------
+    g : networkx.Graph
+    calls : pandas.DataFrame
+        Calls indexed by gene, one column per condition (e.g. time point), with values `up`,
+        `down` or anything else (unchanged, not tested, ...).
+    columns : str or list of str
+        The condition columns of `calls`.
+    match_attribute : str, optional
+        Node attribute with each node's genes, e.g. ``"ath_homologues"`` for the PSS
+        interaction network. Default: the node id is the gene (CKN, PSS gene networks).
+    nodes : node, iterable of nodes, or dict, optional
+        Default: every node. Nodes not in `g` are left out, with a warning. A dict (node ->
+        distance, e.g. from :func:`skm_tools.neighbors.neighborhood_nodes`) adds a ``distance``
+        column.
+    up, down : object
+        The values of an up and a down call (default ``"up"``, ``"down"``; e.g. 1 and -1).
+
+    Returns
+    -------
+    pandas.DataFrame
+        Indexed by node, for the nodes with genes: ``display_label``, ``genes`` (number),
+        ``measured`` (number of genes in `calls`), ``<column> up`` and ``<column> down`` for
+        each column, ``responding`` (any gene called up or down in any column) and ``response``,
+        for people (e.g. ``"early 2↑ 0↓; mid 1↑ 3↓"``, the columns with calls only).
+
+    Examples
+    --------
+    >>> import networkx as nx, pandas as pd
+    >>> g = nx.DiGraph()
+    >>> g.add_node("PP2C", display_label="PP2C", ath_homologues=["AT1", "AT2", "AT3"])
+    >>> g.add_node("ABA", display_label="ABA")
+    >>> calls = pd.DataFrame({"early": ["up", "unchanged"], "late": ["up", "up"]}, index=["AT1", "AT2"])
+    >>> node_calls(g, calls, ["early", "late"], match_attribute="ath_homologues")["response"].tolist()
+    ['early 1↑ 0↓; late 2↑ 0↓']
+    '''
+    from .utils import as_list, resolve_nodes
+
+    columns = as_list(columns)
+    distance = nodes if isinstance(nodes, dict) else None
+    nodes = list(g) if nodes is None else resolve_nodes(g, list(nodes))[0]
+    rows = {}
+    for n in nodes:
+        genes = [n] if match_attribute is None else as_list(g.nodes[n].get(match_attribute)) or []
+        if not genes:
+            continue
+        t = calls.loc[calls.index.intersection(genes), columns]
+        row = {"display_label": g.nodes[n].get("display_label", n), "genes": len(genes), "measured": len(t)}
+        for c in columns:
+            row[f"{c} up"] = int((t[c] == up).sum())
+            row[f"{c} down"] = int((t[c] == down).sum())
+        row["response"] = "; ".join(f"{c} {row[f'{c} up']}↑ {row[f'{c} down']}↓" for c in columns
+                                    if row[f"{c} up"] or row[f"{c} down"])
+        row["responding"] = bool(row["response"])
+        rows[n] = row
+    out_columns = (["display_label", "genes", "measured"]
+                   + [f"{c} {d}" for c in columns for d in ("up", "down")] + ["responding", "response"])
+    df = pd.DataFrame.from_dict(rows, orient="index", columns=out_columns)
+    df.index.name = "node"
+    if distance is not None:
+        df.insert(1, "distance", [distance[n] for n in df.index])
+    return df

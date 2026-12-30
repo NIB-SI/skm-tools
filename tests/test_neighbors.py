@@ -98,3 +98,36 @@ def test_distance_attr():
     h = get_neighborhood(g, "A", distance_attr="steps")
     assert h.nodes["B"]["distance"] == 12.5 and h.nodes["B"]["steps"] == 1
     assert "steps" not in get_neighborhood(g, "A", distance_attr=None).nodes["B"]
+
+
+# ---------------------------------------------------------------------------
+# annotated_neighborhood
+# ---------------------------------------------------------------------------
+
+def _annotated_graph():
+    from skm_tools.neighbors import annotated_neighborhood  # noqa: F401
+    g = nx.DiGraph([("ABA", "PYL"), ("PYL", "PP2C"), ("PYL", "X"), ("X", "Y"), ("Z", "ABA"), ("Y", "W")])
+    nx.set_node_attributes(g, {"PYL": ["ABA", "MAPK"], "PP2C": ["ABA"], "Y": ["ABA"], "Z": ["ABA"],
+                               "W": "JA"}, "all_pathways")
+    return g
+
+
+def test_annotated_neighborhood_downstream_only():
+    from skm_tools.neighbors import annotated_neighborhood
+    g = _annotated_graph()
+    assert annotated_neighborhood(g, "ABA", "ABA") == {"ABA": 0, "PYL": 1, "PP2C": 2, "Y": 3}
+
+
+def test_annotated_neighborhood_through_annotated():
+    from skm_tools.neighbors import annotated_neighborhood
+    g = _annotated_graph()
+    assert annotated_neighborhood(g, "ABA", "ABA", through_annotated=True) == {"ABA": 0, "PYL": 1, "PP2C": 2}
+
+
+def test_annotated_neighborhood_options():
+    from skm_tools.neighbors import annotated_neighborhood
+    g = _annotated_graph()
+    assert annotated_neighborhood(g, "ABA", "ABA", depth=2) == {"ABA": 0, "PYL": 1, "PP2C": 2}
+    assert annotated_neighborhood(g, "ABA", "ABA", direction="in") == {"ABA": 0, "Z": 1}
+    assert annotated_neighborhood(g, "ABA", ["JA", "MAPK"]) == {"ABA": 0, "PYL": 1, "W": 4}
+    assert annotated_neighborhood(g, ["ABA", "missing"], "none") == {"ABA": 0}

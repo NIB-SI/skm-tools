@@ -7,7 +7,7 @@ from pathlib import Path
 import networkx as nx
 
 from .annotations import get_nodes_by_mapman
-from .skm_download_urls import CKN_EDGE_FILE, CKN_EDGE_URL, CKN_NODE_FILE, CKN_NODE_URL
+from .skm_download_urls import CKN_EDGE_FILE, CKN_NODE_FILE, SKM_URL, ckn_url
 from .utils import as_list, download_if_missing, read_skm_table, remove_isolate_nodes
 
 logger = logging.getLogger(__name__)
@@ -31,6 +31,7 @@ def ckn_to_networkx(
         as_directed=True,
         create_using=nx.DiGraph,
         data_dir=".",
+        base_url=SKM_URL,
     ):
     ''' Load CKN (v2.1) to a networkx directed graph, including node attributes.
 
@@ -58,6 +59,9 @@ def ckn_to_networkx(
         last one of each direction, a MultiDiGraph all of them.
     data_dir : str or pathlib.Path
         Folder for the default file names (default: the current folder).
+    base_url : str
+        The SKM web app to download missing files from (default https://skm.nib.si). Downloads
+        get a provenance record, ``<file>.json`` (see :func:`skm_tools.utils.download`).
 
     Returns
     -------
@@ -76,9 +80,9 @@ def ckn_to_networkx(
     edge_path = Path(edge_path) if edge_path is not None else data_dir / CKN_EDGE_FILE
     node_path = Path(node_path) if node_path is not None else data_dir / CKN_NODE_FILE
 
-    edge_df = read_skm_table(download_if_missing(edge_path, CKN_EDGE_URL),
+    edge_df = read_skm_table(download_if_missing(edge_path, ckn_url("edges", base_url=base_url)),
                              _CKN_LIST_COLUMNS, _CKN_BOOL_COLUMNS, _CKN_INT_COLUMNS)
-    node_df = read_skm_table(download_if_missing(node_path, CKN_NODE_URL), _CKN_LIST_COLUMNS)
+    node_df = read_skm_table(download_if_missing(node_path, ckn_url("nodes", base_url=base_url)), _CKN_LIST_COLUMNS)
     if "locus_type" not in node_df.columns:
         raise ValueError(f"{node_path} is not a CKN v2.1 node file (no locus_type column); "
                          "older CKN versions are not supported.")
@@ -155,6 +159,95 @@ def transcription_factors(g, mapman_bins=None):
 
 
 _SIGN = {"positive-influence": 1, "negative-influence": -1}
+
+_EDGE_COLUMNS = ["type", "interaction", "rank", "directed", "isTFregulation", "interactionSources"]
+
+
+def edges_between(g, sources, targets, attributes=_EDGE_COLUMNS, label="display_label"):
+    '''The edges from one set of nodes into another, as a table: e.g. the CKN evidence that some
+    transcription factors regulate some genes.
+
+    Undirected edges (``directed`` False, e.g. binding) count in either orientation, whichever
+    way they are stored, and are listed from the source set to the target set. Works on
+    DiGraphs and MultiDiGraphs; load CKN as a MultiDiGraph
+    (``ckn_to_networkx(create_using=nx.MultiDiGraph)``) to see every edge of a node pair: a
+    DiGraph keeps one edge per pair and direction.
+
+    Parameters
+    ----------
+    g : networkx.Graph
+        CKN (or any graph with these edge attributes).
+    sources, targets : node, iterable of nodes, or dict
+        The two node sets. A dict maps each node to a group, e.g. the PSS node of each gene,
+        given in the columns ``source_group`` / ``target_group``. Nodes not in `g` are ignored.
+    attributes : list of str
+        Edge attributes to list, as columns (default: ``type``, ``interaction``, ``rank``,
+        ``directed``, ``isTFregulation``, ``interactionSources``). List values are joined
+        with ``", "``.
+    label : str
+        Node attribute for the ``source_label`` and ``target_label`` columns (default
+        ``display_label``; the node id where it is missing).
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per edge: ``source``, ``source_label``, [``source_group``,] ``target``,
+        ``target_label``, [``target_group``,] then `attributes`; sorted by ``rank``, source
+        and target label.
+
+    Examples
+    --------
+    >>> import networkx as nx
+    >>> g = nx.MultiDiGraph()
+    >>> g.add_edge("AT1G45249", "AT4G26080", type="transcription factor regulation",
+    ...            interaction="positive-influence", rank=2, directed=True)
+    0
+    >>> g.add_edge("AT4G26080", "AT1G45249", type="binding", interaction="unknown-influence", rank=3,
+    ...            directed=False)
+    0
+    >>> df = edges_between(g, {"AT1G45249": "AREB/ABF"}, ["AT4G26080"], attributes=["type", "rank"])
+    >>> df[["source_group", "target", "type", "rank"]].values.tolist()
+    [['AREB/ABF', 'AT4G26080', 'transcription factor regulation', 2], ['AREB/ABF', 'AT4G26080', 'binding', 3]]
+    '''
+    import pandas as pd
+
+    def groups(nodes):
+        if isinstance(nodes, dict):
+            return {n: grp for n, grp in nodes.items() if n in g}, True
+        return {n: None for n in as_list(nodes) or [] if n in g}, False
+
+    src, src_grouped = groups(sources)
+    tgt, tgt_grouped = groups(targets)
+
+    def value(v):
+        return ", ".join(map(str, v)) if isinstance(v, (list, tuple, set)) else v
+
+    def name(n):
+        return g.nodes[n].get(label) or n
+
+    edges = g.edges(keys=True, data=True) if g.is_multigraph() else ((u, v, None, d) for u, v, d in g.edges(data=True))
+    rows, seen = [], set()
+    for u, v, k, d in edges:
+        orientations = [(u, v)] + ([(v, u)] if d.get("directed") is False else [])
+        for a, b in orientations:
+            if a in src and b in tgt:
+                # an undirected edge listed both ways (ckn_to_networkx(as_directed=True)) counts once
+                key = (a, b, tuple(sorted((str(x), str(value(y))) for x, y in d.items())))
+                if key in seen:
+                    continue
+                seen.add(key)
+                row = {"source": a, "source_label": name(a)}
+                if src_grouped:
+                    row["source_group"] = src[a]
+                row |= {"target": b, "target_label": name(b)}
+                if tgt_grouped:
+                    row["target_group"] = tgt[b]
+                rows.append(row | {c: value(d.get(c)) for c in attributes})
+    columns = (["source", "source_label"] + (["source_group"] if src_grouped else [])
+               + ["target", "target_label"] + (["target_group"] if tgt_grouped else []) + list(attributes))
+    df = pd.DataFrame(rows, columns=columns)
+    order = [c for c in ("rank", "source_label", "target_label") if c in df.columns]
+    return df.sort_values(order, kind="stable", na_position="last").reset_index(drop=True)
 
 
 def tf_target_enrichment(g, degs, universe=None, min_targets=5):

@@ -42,6 +42,26 @@ attribute (named by ``distance_attr``).
 With ``induced=False`` only the edges followed outwards are kept, not every edge between
 the nodes found.
 
+:func:`~skm_tools.neighbors.annotated_neighborhood` keeps only the nodes reached that carry
+an annotation, e.g. a pathway: for a neighbourhood that neither criterion gives on its own.
+Following edges downstream from ABA soon crosses into other hormones, and the ABA pathway
+annotation alone includes ABA biosynthesis, upstream of ABA; together they give the response to
+ABA. It returns each node's distance. With ``through_annotated=True`` the paths may only pass
+through annotated nodes, so the neighbourhood is connected; the nodes that drops are those
+reached only through other pathways.
+
+.. code-block:: python
+
+   from skm_tools.neighbors import annotated_neighborhood
+   from skm_tools.utils import find_nodes
+
+   aba = annotated_neighborhood(pss, "ABA", "Hormone - Abscisic acid (ABA)")   # {node: steps from ABA}
+   tagged = find_nodes(pss, all_pathways="Hormone - Abscisic acid (ABA)")      # every annotated node
+   pp2c = find_nodes(pss, display_label="PP2C")                                # ['PP2C[fc00286]']
+
+:func:`~skm_tools.pss.node_genes` lists the genes of PSS nodes (functional clusters), one row
+per node and gene.
+
 Connectivity of a gene set
 ==========================
 
@@ -91,6 +111,26 @@ pair, so a binding edge can hide a regulation edge.
    r = tf_target_enrichment(ckn, {"AT1G01010": 1, "AT2G38470": -1, ...}, universe=measured_genes)
    r[(r.padj < 0.05) & (r.fold >= 1.5)]
 
+Edges between two gene sets
+===========================
+
+:func:`~skm_tools.ckn.edges_between` lists the edges from one set of nodes into another, e.g.
+the CKN evidence that the transcription factors of a PSS node regulate the genes of another:
+type, interaction, rank and sources, one row per edge. Undirected edges (binding) count in
+either orientation, whichever way the file lists them. Give a set as a dict to carry a group
+per node, e.g. its PSS node.
+
+.. code-block:: python
+
+   import networkx as nx
+   from skm_tools.ckn import ckn_to_networkx, edges_between
+   from skm_tools.pss import node_genes
+
+   ckn = ckn_to_networkx(create_using=nx.MultiDiGraph, as_directed=False)
+   genes = node_genes(pss, find_nodes(pss, display_label=["AREB/ABF", "ABI5"]))
+   tfs = dict(zip(genes.gene, genes.display_label))                      # gene -> PSS node
+   edges_between(ckn, tfs, node_genes(pss, pp2c).gene, label="short_name")
+
 Experimental data
 =================
 
@@ -129,6 +169,28 @@ nodes of a target-species gene. If a node matches several ids (a list attribute)
 
    per_gene = gwas.groupby("geneID").agg(maxLog10P=("log10P", "max"))   # e.g. apricot GWAS
    add_node_data(ckn_apricot, per_gene, match_attribute="translation", prefix="gwas ")
+
+Network and differential expression calls
+-----------------------------------------
+
+:func:`~skm_tools.experimental_data.node_calls` counts, per node, the genes called up or down
+in each condition (e.g. time point), with a readable summary (``"early 2↑ 0↓; mid 1↑ 3↓"``);
+:func:`~skm_tools.pss.regulators` lists the regulators of PSS nodes through expression
+reactions (transcriptional/translational activation or repression; other reaction types on
+request). Together they check a network against the data, e.g.:
+
+.. code-block:: python
+
+   from skm_tools.experimental_data import node_calls
+   from skm_tools.neighbors import neighborhood_nodes
+   from skm_tools.pss import regulators
+
+   steps = neighborhood_nodes(pss, "ABA", depth=5, direction="out")
+   r = node_calls(pss, calls, ["early", "mid", "late"], match_attribute="ath_homologues", nodes=steps)
+   inside = r.index.isin(list(aba))
+   r[r.responding & ~inside]                                           # responding, outside the neighbourhood
+   r[r.responding & inside & ~r.index.isin(regulators(pss, list(aba)).node)]   # no expression regulator in PSS
+   r[inside & (r.measured > 0) & ~r.responding]                        # measured, not responding
 
 .. _mapman:
 

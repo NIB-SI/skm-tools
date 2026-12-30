@@ -1070,3 +1070,169 @@ def test_filter_pss_nodes_species_on_single_species_export_raises():
     g.add_edge("K[fc1]", "M", "rx1", reaction_id="rx1")
     with pytest.raises(ValueError, match="genes"):
         filter_pss_nodes(g, species="ath")
+
+
+# ---------------------------------------------------------------------------
+# Downloads from another SKM web app, and of selections
+# ---------------------------------------------------------------------------
+
+def test_loader_base_url(pss_interaction_network_edge_path, pss_interaction_network_node_path, tmp_path):
+    sources = {"edges": pss_interaction_network_edge_path, "nodes": pss_interaction_network_node_path}
+    with patch("skm_tools.utils.download",
+               side_effect=lambda url, path: shutil.copy(sources[url.rsplit("/", 1)[1]], path)) as mock_dl:
+        pss_interaction_network_to_networkx(data_dir=tmp_path, base_url="http://localhost:5000/")
+    assert [c[0][0] for c in mock_dl.call_args_list] == [
+        "http://localhost:5000/downloads/pss/public/live/interaction-network/edges",
+        "http://localhost:5000/downloads/pss/public/live/interaction-network/nodes"]
+
+
+def test_download_pss_selection(tmp_path):
+    from skm_tools.pss import download_pss
+    path = tmp_path / "model.xlsx"
+
+    def fake(url, path, **extra):
+        path.write_bytes(b"x")
+        fake.extra = extra
+    with patch("skm_tools.pss.download", side_effect=fake) as mock_dl:
+        download_pss(path, "tabularqual", "model", reactions={"rx2": "b", "rx1": "a"}, model_fixes=True,
+                     base_url="http://localhost:5000")
+        download_pss(path, "tabularqual", "model", reactions=["rx1", "rx2"], model_fixes=True,
+                     base_url="http://localhost:5000")  # exists: not downloaded again
+    mock_dl.assert_called_once()
+    assert mock_dl.call_args[0][0] == ("http://localhost:5000/downloads/pss/public/live/tabularqual/"
+                                       "model-with-model-fixes?reactions=rx1%7Crx2")
+    assert fake.extra == {"reactions": ["rx1", "rx2"]}
+
+
+def test_node_genes(caplog):
+    from skm_tools.pss import node_genes
+    g = nx.MultiDiGraph()
+    g.add_node("PYL[fc00313]", display_label="PYL", ath_homologues=["AT1", "AT2"], stu_homologues=["S1"])
+    g.add_node("ABA", display_label="ABA", ath_homologues=None)
+    g.add_node("PP2C[fc00286]", display_label="PP2C", ath_homologues=["AT3"])
+    df = node_genes(g, ["PP2C[fc00286]", "PYL[fc00313]", "ABA", "nope"])
+    assert df.values.tolist() == [["PP2C[fc00286]", "PP2C", "AT3"], ["PYL[fc00313]", "PYL", "AT1"],
+                                  ["PYL[fc00313]", "PYL", "AT2"]]
+    assert "nope" in caplog.text
+    assert node_genes(g, species="stu")["gene"].tolist() == ["S1"]
+    assert list(node_genes(g, "ABA").columns) == ["node", "display_label", "gene"]
+
+
+def test_regulators():
+    from skm_tools.pss import regulators
+    g = nx.MultiDiGraph()
+    g.add_node("PP2C", display_label="PP2C")
+    g.add_edge("ABF", "PP2C", "rx1", reaction_id="rx1", reaction_type="transcriptional/translational activation",
+               interaction="positive-influence")
+    g.add_edge("PYL", "PP2C", "rx2", reaction_id="rx2", reaction_type="protein deactivation",
+               interaction="negative-influence")
+    g.add_edge("miR", "PYL", "rx3", reaction_id="rx3", reaction_type=["transcriptional/translational repression"],
+               interaction="negative-influence")
+    df = regulators(g)
+    assert sorted(zip(df.node, df.regulator)) == [("PP2C", "ABF"), ("PYL", "miR")]
+    assert df.loc[df.node == "PP2C", "display_label"].item() == "PP2C"
+    assert regulators(g, "PYL", reaction_types=None).reaction_id.tolist() == ["rx3"]
+    assert len(regulators(g, "PP2C", reaction_types="protein deactivation")) == 1
+    assert regulators(g, "ABF").empty
+
+
+class TestFetchPssModel:
+    def _fake(self):
+        calls = []
+
+        def fake(url, path, **extra):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x")
+            calls.append(url)
+        return fake, calls
+
+    def test_downloads_once_in_export_layout(self, tmp_path):
+        from skm_tools.pss import fetch_pss_model, selection_key
+        fake, calls = self._fake()
+        with patch("skm_tools.pss.download", side_effect=fake):
+            files = fetch_pss_model(["rx2", "rx1"], tmp_path, base_url="http://localhost:5000")
+            again = fetch_pss_model(["rx1", "rx2"], tmp_path, base_url="http://localhost:5000")
+        assert files == again
+        selection = tmp_path / f"selection-{selection_key(['rx1', 'rx2'])}"
+        assert files == {"model": selection / "tabularqual" / "model-with-model-fixes.xlsx",
+                         "edges": tmp_path / "all" / "interaction-network" / "edges.tsv",
+                         "nodes": tmp_path / "all" / "interaction-network" / "nodes.tsv"}
+        assert calls == [
+            "http://localhost:5000/downloads/pss/public/live/tabularqual/model-with-model-fixes?reactions=rx1%7Crx2",
+            "http://localhost:5000/downloads/pss/public/live/interaction-network/edges",
+            "http://localhost:5000/downloads/pss/public/live/interaction-network/nodes"]
+
+    def test_format_without_network(self, tmp_path):
+        from skm_tools.pss import fetch_pss_model
+        fake, calls = self._fake()
+        with patch("skm_tools.pss.download", side_effect=fake):
+            files = fetch_pss_model("rx1", tmp_path, format="boolnet", model_fixes=False, network=False)
+        assert list(files) == ["model"]
+        assert files["model"].relative_to(tmp_path).parts[1:] == ("boolnet", "model.bnet")
+        assert calls == ["https://skm.nib.si/downloads/pss/public/live/boolnet/model?reactions=rx1"]
+
+    def test_export_file_path(self, tmp_path):
+        from skm_tools.pss import export_file_path
+        assert export_file_path(tmp_path, "gene-network", "edges", species="ath") == \
+            tmp_path / "gene-network" / "ath" / "edges.tsv"
+        assert export_file_path(tmp_path, "boolnet", "nodes", model_fixes=True).name == "nodes-with-model-fixes.tsv"
+        with pytest.raises(ValueError):
+            export_file_path(tmp_path, "tabularqual", "map")
+        assert export_file_path(tmp_path, "new", "x", extension=".csv").name == "x.csv"
+
+    def test_export_file_path_as_pss_export(self, tmp_path):
+        folder = pytest.importorskip("pss_export.folder")
+        from pss_export.formats import FORMATS
+        from skm_tools.pss import EXPORT_FILE_EXTENSIONS, export_file_path
+        assert set(EXPORT_FILE_EXTENSIONS) == {(k, f.name) for k, fmt in FORMATS.items() for f in fmt.files}
+        for k, f in EXPORT_FILE_EXTENSIONS:
+            for fixes in (False, True):
+                assert export_file_path(tmp_path, k, f, model_fixes=fixes) == \
+                    folder.file_path(tmp_path, k, f, model_fixes=fixes)
+
+    def _local(self, tmp_path, reactions, recorded):
+        import json
+        from skm_tools.pss import selection_key
+        tq = tmp_path / f"selection-{selection_key(reactions)}" / "tabularqual"
+        net = tmp_path / "all" / "interaction-network"
+        for p in (tq / "model-with-model-fixes.xlsx", net / "edges.tsv", net / "nodes.tsv"):
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("x")
+        (tq / "provenance-with-model-fixes.json").write_text(json.dumps(
+            {"reactions": recorded, "files": [{"file": "model-with-model-fixes.xlsx"}]}))
+        return tq
+
+    def test_local_folder(self, tmp_path, caplog):
+        from skm_tools.pss import fetch_pss_model
+        from skm_tools.utils import read_provenance
+        with pytest.raises(FileNotFoundError, match="model-with-model-fixes.xlsx"):
+            fetch_pss_model(["rx1"], tmp_path, base_url=None)
+        self._local(tmp_path, ["rx1", "rx2"], ["rx2", "rx1"])
+        with patch("skm_tools.pss.download") as mock_dl:
+            files = fetch_pss_model(["rx1", "rx2"], tmp_path, base_url=None)
+        mock_dl.assert_not_called()
+        assert read_provenance(files["model"])["reactions"] == ["rx2", "rx1"]
+        assert read_provenance(files["edges"]) is None
+        assert "other reactions" not in caplog.text
+
+    def test_local_folder_other_reactions(self, tmp_path, caplog):
+        from skm_tools.pss import fetch_pss_model
+        self._local(tmp_path, ["rx1", "rx2"], ["rx1"])
+        fetch_pss_model(["rx1", "rx2"], tmp_path, base_url=None)
+        assert "other reactions" in caplog.text and "rx2" in caplog.text
+
+
+def test_fetch_pss_model_ro_crate_reactions(tmp_path, caplog):
+    import json
+    from skm_tools.pss import fetch_pss_model, selection_key
+    folder = tmp_path / f"selection-{selection_key(['rx1', 'rx2'])}"
+    model = folder / "tabularqual" / "model-with-model-fixes.xlsx"
+    model.parent.mkdir(parents=True)
+    model.write_text("x")
+    (folder / "ro-crate-metadata.json").write_text(json.dumps({"@graph": [
+        {"@id": "./", "mentions": {"@id": "#export"}},
+        {"@id": "#export", "@type": "CreateAction", "object": [{"@id": "#selection-reactions"}]},
+        {"@id": "#selection-reactions", "@type": "PropertyValue", "name": "reactions", "value": "rx1"},
+        {"@id": "tabularqual/model-with-model-fixes.xlsx", "@type": "File", "sha256": "s"}]}))
+    fetch_pss_model(["rx1", "rx2"], tmp_path, base_url=None, network=False)
+    assert "other reactions" in caplog.text and "rx2" in caplog.text

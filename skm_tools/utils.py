@@ -1,13 +1,17 @@
 '''Shared helpers.'''
 
 import csv
+import datetime
 import gzip
+import hashlib
+import json
 import logging
 import os
 import shutil
 import tempfile
 from collections.abc import Iterable
 from pathlib import Path
+from urllib.parse import unquote
 from urllib.request import urlopen
 
 import networkx as nx
@@ -112,6 +116,47 @@ def resolve_nodes(g, nodes, what="nodes"):
     return found, missing
 
 
+def has_value(d, attribute, values):
+    '''Whether node (or edge) data `d` has one of `values` in `attribute` (a value or a list).'''
+    have = d.get(attribute)
+    if have is None:
+        return False
+    have = have if isinstance(have, (list, tuple, set)) else [have]
+    return any(v in have for v in as_list(values))
+
+
+def find_nodes(g, **attributes):
+    '''Nodes whose attributes have the given values.
+
+    A list attribute (e.g. ``all_pathways``) matches if it contains the value; a list of values
+    matches any of them. Several attributes must all match.
+
+    Parameters
+    ----------
+    g : networkx.Graph
+    **attributes
+        Attribute name -> value or list of values.
+
+    Returns
+    -------
+    list
+        Matching nodes, in graph order.
+
+    Examples
+    --------
+    >>> import networkx as nx
+    >>> g = nx.Graph()
+    >>> g.add_node("PP2C[fc00286]", display_label="PP2C", all_pathways=["ABA", "MAPK"])
+    >>> g.add_node("PYL[fc00313]", display_label="PYL", all_pathways=["ABA"])
+    >>> find_nodes(g, display_label="PP2C")
+    ['PP2C[fc00286]']
+    >>> find_nodes(g, all_pathways="ABA")
+    ['PP2C[fc00286]', 'PYL[fc00313]']
+    '''
+    return [n for n, d in g.nodes(data=True)
+            if all(has_value(d, a, v) for a, v in attributes.items())]
+
+
 def remove_isolate_nodes(g):
     '''Remove nodes without edges from `g`, in place.
 
@@ -177,8 +222,8 @@ def merge_values(attribute, values):
     return values[0], True
 
 
-def download(url, path):
-    '''Download `url` to `path`, compressed or not as the file name says.
+def download(url, path, provenance=True, **extra):
+    '''Download `url` to `path`, compressed or not as the file name says, with a provenance record.
 
     A name ending in ``.gz`` is saved gzipped, any other name uncompressed: the download is
     decompressed or compressed as needed (gzipped downloads are recognised by their
@@ -189,6 +234,14 @@ def download(url, path):
     ----------
     url : str
     path : str or pathlib.Path
+    provenance : bool
+        Write a provenance record next to the file, ``<path>.json`` (default True): the URL,
+        the date, the file's sha256, and what the server says about the file: the name it gave
+        the download (the SKM web app puts the export date in it) and its ``Last-Modified`` time
+        (the time of the export, for files that are not made on request). See
+        :func:`write_provenance`.
+    **extra
+        More fields for the provenance record, e.g. ``reactions=[...]``.
 
     Returns
     -------
@@ -200,6 +253,8 @@ def download(url, path):
     logger.info("Downloading %s to %s", url, path)
 
     with urlopen(url) as response:
+        server_name = response.headers.get_filename()
+        last_modified = response.headers.get("Last-Modified")
         gzipped = response.headers.get_content_type() in ("application/gzip", "application/x-gzip")
         want_gzip = path.suffix == ".gz"
         fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".part")
@@ -217,15 +272,161 @@ def download(url, path):
         except BaseException:
             Path(tmp).unlink(missing_ok=True)
             raise
+    if provenance:
+        write_provenance(path, origin=url, url=url, server_file_name=server_name,
+                         server_last_modified=last_modified, **extra)
     return path
 
 
 def download_if_missing(path, url):
-    '''Download `url` to `path` (see :func:`download`) unless the file exists.'''
+    '''Download `url` to `path` (see :func:`download`) unless the file exists.
+
+    If the file exists and its provenance record says it was downloaded from another URL
+    (e.g. production instead of a local SKM web app), a warning is logged; the file is kept.
+    '''
     path = Path(path)
     if not path.exists():
         download(url, path)
+    else:
+        record = read_provenance(path)
+        if record and record.get("url") and record["url"] != url:
+            logger.warning("%s was downloaded from %s, not %s; delete it to download it again.",
+                           path, record["url"], url)
     return path
+
+
+def provenance_path(path):
+    '''The provenance record of a file: ``<path>.json``.'''
+    path = Path(path)
+    return path.with_name(path.name + ".json")
+
+
+def write_provenance(path, origin, **extra):
+    '''Write a provenance record for a file, ``<path>.json``: where it came from, when, its sha256.
+
+    Written by :func:`download` for every download; call it for files made in other ways (e.g.
+    by pss-export from a local database), so that every input of an analysis has a record.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        The file (it must exist).
+    origin : str
+        Where the file came from, for people: a URL, or e.g. ``"pss-export 0.5.0, public reactions"``.
+    **extra
+        More fields, e.g. ``reactions=[...]``, ``note="provisional"``. Values must be JSON-serialisable;
+        None values are left out.
+
+    Returns
+    -------
+    dict
+        The record: ``file``, ``origin``, ``date`` (UTC, ISO 8601), ``sha256``, ``skm_tools``
+        (the version that wrote it) and the `extra` fields.
+    '''
+    from . import __version__
+
+    path = Path(path)
+    sha256 = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            sha256.update(block)
+    record = {"file": path.name, "origin": origin,
+              "date": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+              "sha256": sha256.hexdigest(), "skm_tools": __version__,
+              **{k: v for k, v in extra.items() if v is not None}}
+    provenance_path(path).write_text(json.dumps(record, indent=2) + "\n")
+    return record
+
+
+def read_provenance(path):
+    '''The provenance record of a file, or None if it has none.
+
+    Looked for, in this order:
+
+    1. ``<path>.json``, the record of :func:`write_provenance` (e.g. of a :func:`download`);
+    2. ``provenance[-with-model-fixes].json`` in the same folder, the per-format record of
+       pss-export's ``export_to_folder`` up to version 0.5, if it lists the file;
+    3. the nearest RO-Crate above the file, ``ro-crate-metadata.json`` (pss-export's
+       ``export_to_folder`` since 0.6), if it has an entity for the file.
+
+    The records of pss-export keep their own keys and get those of :func:`write_provenance`
+    too, so all kinds can be shown alike: ``file``, ``origin`` (``"pss-export <version>[,
+    <database>]"``), ``date`` (the export time), ``sha256`` and ``note``. From an RO-Crate,
+    ``file`` is the path within the crate and ``note`` the dataset's
+    ``disambiguatingDescription``, ``date`` the end of the export that made the file (of
+    several, the one whose results list it) or else the dataset's ``datePublished``; the record
+    also has ``crate`` (the crate's metadata file),
+    the dataset's ``name``, ``description``, ``version`` and ``license``, the file's
+    ``file_description``, ``encodingFormat`` and ``contentSize``, the export's description
+    (``export``), and its selection: ``access``, ``species``, ``species_match`` and
+    ``reactions`` or ``pathways`` (lists; neither: all of PSS).
+    '''
+    path = Path(path)
+    record = provenance_path(path)
+    if record.exists():
+        return json.loads(record.read_text())
+    suffix = "-with-model-fixes" if path.stem.endswith("-with-model-fixes") else ""
+    folder_record = path.with_name(f"provenance{suffix}.json")
+    if folder_record.exists():
+        data = json.loads(folder_record.read_text())
+        entry = next((f for f in data.get("files") or [] if f.get("file") == path.name), None)
+        if entry is not None:
+            origin = ", ".join(str(data[k]) for k in ("pss_export_version", "database") if data.get(k))
+            common = {"file": path.name, "origin": f"pss-export {origin}" if origin else "pss-export",
+                      "date": data.get("exported"), "sha256": entry.get("sha256")}
+            for k, v in common.items():
+                if v is not None:
+                    data.setdefault(k, v)
+            return data
+    return _read_ro_crate_record(path)
+
+
+RO_CRATE_METADATA = "ro-crate-metadata.json"
+
+
+def _ids(value):
+    '''The @ids of a JSON-LD reference or list of references.'''
+    values = value if isinstance(value, list) else [value] if value else []
+    return [v["@id"] if isinstance(v, dict) else v for v in values]
+
+
+def _read_ro_crate_record(path):
+    '''The record of a file from the nearest RO-Crate above it (see :func:`read_provenance`).'''
+    path = Path(path).resolve()
+    crate = next((d / RO_CRATE_METADATA for d in path.parents if (d / RO_CRATE_METADATA).is_file()), None)
+    if crate is None:
+        return None
+    graph = {e.get("@id"): e for e in json.loads(crate.read_text()).get("@graph", [])}
+    file_id = path.relative_to(crate.parent).as_posix()
+    entity = graph.get(file_id) or next((e for i, e in graph.items() if i and unquote(i) == file_id), None)
+    if entity is None:
+        return None
+    root = graph.get("./", {})
+    # the export that made the file (a crate can describe several, e.g. one per species collection);
+    # else the only one the dataset mentions
+    action = next((e for e in graph.values() if "CreateAction" in _ids(e.get("@type")) and file_id in
+                   [unquote(i) for i in _ids(e.get("result"))]), None)
+    if action is None:
+        mentioned = [graph[i] for i in _ids(root.get("mentions")) if i in graph]
+        action = mentioned[0] if len(mentioned) == 1 else {}
+    tool = next((graph[i] for i in _ids(action.get("instrument")) if i in graph), {})
+    version = tool.get("softwareVersion") or tool.get("version")
+    record = {"file": file_id, "origin": " ".join(str(x) for x in (tool.get("name") or "pss-export", version) if x),
+              "date": action.get("endTime") or root.get("datePublished"), "sha256": entity.get("sha256"),
+              "note": root.get("disambiguatingDescription"), "crate": str(crate), "name": root.get("name"), "description": root.get("description"),
+              "version": root.get("version"), "license": next(iter(_ids(root.get("license"))), None),
+              "file_description": entity.get("description"), "encodingFormat": entity.get("encodingFormat"),
+              "contentSize": entity.get("contentSize"), "export": action.get("description")}
+    # the selection: PropertyValues among the export's objects (a single value is not in a list);
+    # no reactions or pathways: all of PSS
+    for i in _ids(action.get("object")):
+        prop = graph.get(i) or {}
+        if "PropertyValue" in _ids(prop.get("@type")) and prop.get("name") and prop.get("value") is not None:
+            value = prop["value"]
+            if prop["name"] in ("reactions", "pathways"):
+                value = value if isinstance(value, list) else [value]
+            record[prop["name"]] = value
+    return {k: v for k, v in record.items() if v is not None}
 
 
 def contrast_color(color):

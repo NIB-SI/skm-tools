@@ -25,6 +25,16 @@ Check the connection:
 
    p4c.cytoscape_ping()   # "You are connected to Cytoscape!"
 
+In notebooks and scripts that also run without Cytoscape (e.g. in CI),
+:func:`~skm_tools.cytoscape_utils.cytoscape_available` checks quickly (py4cytoscape retries
+for over a minute) and returns False with a warning, or, with ``require=True``, raises an
+error that says why:
+
+.. code-block:: python
+
+   if cu.cytoscape_available():
+       ...   # the Cytoscape steps
+
 A few Cytoscape terms used below:
 
 - **SUID**: Cytoscape's id for a network (and for each node and edge). Functions here
@@ -200,6 +210,38 @@ them up:
    import networkx as nx
 
    cu.layout_from_coords(nx.kamada_kawai_layout(g_paths), scale=500, network=paths_suid)
+
+For a neighbourhood drawn as steps from a start node,
+:func:`~skm_tools.layout.layered_layout` puts each step in a column, a chain of interest (e.g.
+a core signalling chain) on the middle row, and orders each column so that edges stay short
+(each node near its neighbours in the other columns). Empty columns are left out.
+
+.. code-block:: python
+
+   from skm_tools.layout import layered_layout
+
+   steps = annotated_neighborhood(pss, "ABA", "Hormone - Abscisic acid (ABA)")
+   core = ["ABA", "PYL[fc00313]", "PP2C[fc00286]", "SNRK2[fc00318]", "AREB/ABF[fc00397]"]
+   cu.layout_from_coords(layered_layout(pss, steps, spine=core, dx=1.6, dy=0.8), scale=120, network=suid)
+
+Where the network has a shortcut, e.g. RD29 reached in 2 steps although it is 6th in the core
+chain, ``spine_layers=True`` gives the chain one column per node in its order, while the other
+nodes keep their steps:
+
+.. code-block:: python
+
+   pos = layered_layout(pss, steps, spine=core + ["RD29[fc00192]"], spine_layers=True)
+
+With images under the nodes (see below), ``heights`` gives the room each node needs below it, in
+layout units: the image height in pixels divided by the ``scale`` of ``layout_from_coords``.
+A gap grows only where an image needs more than the usual spacing (plus ``margin``, default
+``dy / 2``), so a tall image doesn't run into the node below and short ones add nothing:
+
+.. code-block:: python
+
+   pos = layered_layout(pss, steps, spine=core, dx=1.6, dy=1.1,
+                        heights={n: px / 120 for n, px in image_height.items()})
+   cu.layout_from_coords(pos, scale=120, network=suid)
 
 Showing data as images on nodes
 ===============================

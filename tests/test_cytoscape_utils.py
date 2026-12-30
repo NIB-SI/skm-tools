@@ -666,3 +666,42 @@ def test_load_network_significant_digits(p4c):
     assert (a["padj"], a["fold"], a["n"]) == (0.000123, 13.5, 12345)
     assert edge_kw["body"]["data"][0]["weight"] == 0.123
     assert g.nodes["A"]["fold"] == 13.4651                 # the graph is unchanged
+
+
+# ---------------------------------------------------------------------------
+# cytoscape_available
+# ---------------------------------------------------------------------------
+
+class _Version:
+    def __init__(self, version):
+        import io
+        import json
+        self._body = io.BytesIO(json.dumps({"cytoscapeVersion": version}).encode())
+
+    def __enter__(self):
+        return self._body
+
+    def __exit__(self, *args):
+        pass
+
+
+@pytest.mark.parametrize("version, expected", [("3.10.4", True), ("3.11.0", True), ("4.0", True),
+                                               ("3.9.1", False)])
+def test_cytoscape_available_version(version, expected):
+    with patch("urllib.request.urlopen", return_value=_Version(version)) as mock_open:
+        assert cu.cytoscape_available(base_url="http://h:1234/v1/") is expected
+    assert mock_open.call_args[0][0] == "http://h:1234/v1/version"
+
+
+def test_cytoscape_available_unreachable(caplog):
+    with patch("urllib.request.urlopen", side_effect=ConnectionRefusedError("refused")):
+        assert cu.cytoscape_available() is False
+        assert "not reachable" in caplog.text
+        with pytest.raises(RuntimeError, match="start Cytoscape"):
+            cu.cytoscape_available(require=True)
+
+
+def test_cytoscape_available_too_old_raises():
+    with patch("urllib.request.urlopen", return_value=_Version("3.8.0")):
+        with pytest.raises(RuntimeError, match="too old"):
+            cu.cytoscape_available(require=True)

@@ -1,6 +1,6 @@
 '''Neighbourhoods of nodes of interest.'''
 
-from .utils import resolve_nodes
+from .utils import has_value, resolve_nodes
 
 
 _DIRECTIONS = ("both", "out", "in")
@@ -132,3 +132,56 @@ def get_neighborhood(g, nodes, depth=1, direction="both", induced=True, distance
             h.nodes[n][distance_attr] = distances[n]
 
     return h
+
+
+def annotated_neighborhood(g, nodes, values, attribute="all_pathways", depth=None, direction="out",
+                           through_annotated=False):
+    '''The nodes near `nodes` that carry an annotation, e.g. a pathway, with their distances.
+
+    For a neighbourhood that neither reachability nor annotation gives on its own: e.g. the
+    nodes ABA reaches that are annotated with the ABA pathway (reachability alone soon crosses
+    into other pathways; the annotation alone includes nodes upstream of ABA).
+
+    Parameters
+    ----------
+    g : networkx.Graph
+    nodes : node or iterable of nodes
+        Start node(s), always included. Nodes not in `g` are ignored, with a warning.
+    values : str or iterable of str
+        Annotation value(s), e.g. ``"Hormone - Abscisic acid (ABA)"``; a node needs one of them.
+    attribute : str
+        Node attribute with the annotation, a value or a list (default ``"all_pathways"``;
+        e.g. ``"pathway"`` for the main pathway only, ``"mapman"``).
+    depth : int or None
+        At most this many steps (default None: no limit).
+    direction : {"out", "in", "both"}
+        Follow edges downstream (default), upstream or both; see :func:`neighborhood_nodes`.
+    through_annotated : bool
+        If False (default), the paths may pass through nodes without the annotation, and the
+        distances are those in `g`. If True, only through annotated nodes: the result is
+        connected, and the distances are those within it.
+
+    Returns
+    -------
+    dict
+        Node -> distance from the closest start node, for the start nodes (0) and the
+        annotated nodes reached. A dict, not a set: for set operations use its keys, e.g.
+        ``set(core) <= nbh.keys()``.
+
+    Examples
+    --------
+    >>> import networkx as nx
+    >>> g = nx.DiGraph([("ABA", "PYL"), ("PYL", "X"), ("X", "Y"), ("Z", "ABA")])
+    >>> nx.set_node_attributes(g, {"PYL": ["ABA"], "Y": ["ABA"], "Z": ["ABA"]}, "all_pathways")
+    >>> annotated_neighborhood(g, "ABA", "ABA")
+    {'ABA': 0, 'PYL': 1, 'Y': 3}
+    >>> annotated_neighborhood(g, "ABA", "ABA", through_annotated=True)
+    {'ABA': 0, 'PYL': 1}
+    '''
+    seeds = resolve_nodes(g, nodes)[0]
+    annotated = {n for n, d in g.nodes(data=True) if has_value(d, attribute, values)}
+    if through_annotated:
+        return neighborhood_nodes(g.subgraph(annotated | set(seeds)), seeds, depth=depth,
+                                  direction=direction)
+    distances = neighborhood_nodes(g, seeds, depth=depth, direction=direction)
+    return {n: k for n, k in distances.items() if k == 0 or n in annotated}

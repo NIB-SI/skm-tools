@@ -9,6 +9,7 @@ gene network in ``g.graph["species"]``); the functions here use it to check that
 applied to a network they work on.
 '''
 
+import hashlib
 import logging
 from collections import Counter
 from pathlib import Path
@@ -17,23 +18,22 @@ import networkx as nx
 import pandas as pd
 
 from .skm_download_urls import (
+    MODEL_FIXES_SUFFIX,
     PSS_GENE_NETWORK_EDGE_FILE,
-    PSS_GENE_NETWORK_EDGE_URL,
     PSS_GENE_NETWORK_NODE_FILE,
-    PSS_GENE_NETWORK_NODE_URL,
     PSS_INTERACTION_NETWORK_EDGE_FILE,
-    PSS_INTERACTION_NETWORK_EDGE_URL,
     PSS_INTERACTION_NETWORK_NODE_FILE,
-    PSS_INTERACTION_NETWORK_NODE_URL,
     PSS_REACTION_GRAPH_EDGE_FILE,
-    PSS_REACTION_GRAPH_EDGE_URL,
     PSS_REACTION_GRAPH_NODE_FILE,
-    PSS_REACTION_GRAPH_NODE_URL,
+    SKM_URL,
+    pss_url,
 )
 from .utils import (
     as_list,
+    download,
     download_if_missing,
     merge_values,
+    read_provenance,
     read_skm_table,
     remove_isolate_nodes,
     resolve_nodes,
@@ -118,7 +118,8 @@ def _paths(edge_path, node_path, data_dir, edge_file, node_file):
 _PATH_PARAMETERS = '''
     edge_path : str or pathlib.Path, optional
         Path to the edge file (default ``<data_dir>/{edge_file}``); if the file does not
-        exist, it is downloaded from skm.nib.si.
+        exist, it is downloaded from `base_url`, with a provenance record (``<file>.json``, see
+        :func:`skm_tools.utils.download`).
 
     node_path : str or pathlib.Path, optional
         Path to the node file (default ``<data_dir>/{node_file}``); downloaded as for
@@ -126,14 +127,19 @@ _PATH_PARAMETERS = '''
 
     data_dir : str or pathlib.Path
         Folder for the default file names (default: the current folder).
+
+    base_url : str
+        The SKM web app to download missing files from (default https://skm.nib.si), e.g. a
+        local one, ``"http://localhost:5000"``.
 '''
 
 
-def pss_reaction_graph_to_networkx(edge_path=None, node_path=None, data_dir="."):
+def pss_reaction_graph_to_networkx(edge_path=None, node_path=None, data_dir=".", base_url=SKM_URL):
     edge_path, node_path = _paths(edge_path, node_path, data_dir,
                                   PSS_REACTION_GRAPH_EDGE_FILE, PSS_REACTION_GRAPH_NODE_FILE)
-    return _pss_export_to_networkx(edge_path, node_path, PSS_REACTION_GRAPH_EDGE_URL,
-                                   PSS_REACTION_GRAPH_NODE_URL, edge_key="role",
+    return _pss_export_to_networkx(edge_path, node_path,
+                                   pss_url("reaction-graph", "edges", base_url),
+                                   pss_url("reaction-graph", "nodes", base_url), edge_key="role",
                                    network=REACTION_GRAPH)
 
 
@@ -152,11 +158,12 @@ pss_reaction_graph_to_networkx.__doc__ = ''' Load the PSS reaction graph export 
                               node_file=PSS_REACTION_GRAPH_NODE_FILE)
 
 
-def pss_interaction_network_to_networkx(edge_path=None, node_path=None, data_dir="."):
+def pss_interaction_network_to_networkx(edge_path=None, node_path=None, data_dir=".", base_url=SKM_URL):
     edge_path, node_path = _paths(edge_path, node_path, data_dir,
                                   PSS_INTERACTION_NETWORK_EDGE_FILE, PSS_INTERACTION_NETWORK_NODE_FILE)
-    return _pss_export_to_networkx(edge_path, node_path, PSS_INTERACTION_NETWORK_EDGE_URL,
-                                   PSS_INTERACTION_NETWORK_NODE_URL, edge_key="reaction_id",
+    return _pss_export_to_networkx(edge_path, node_path,
+                                   pss_url("interaction-network", "edges", base_url),
+                                   pss_url("interaction-network", "nodes", base_url), edge_key="reaction_id",
                                    network=INTERACTION_NETWORK)
 
 
@@ -175,13 +182,14 @@ pss_interaction_network_to_networkx.__doc__ = ''' Load the PSS interaction netwo
                               node_file=PSS_INTERACTION_NETWORK_NODE_FILE)
 
 
-def pss_gene_network_to_networkx(edge_path=None, node_path=None, species="ath", data_dir="."):
+def pss_gene_network_to_networkx(edge_path=None, node_path=None, species="ath", data_dir=".",
+                                 base_url=SKM_URL):
     edge_path, node_path = _paths(edge_path, node_path, data_dir,
                                   PSS_GENE_NETWORK_EDGE_FILE.format(species),
                                   PSS_GENE_NETWORK_NODE_FILE.format(species))
     g = _pss_export_to_networkx(edge_path, node_path,
-                                PSS_GENE_NETWORK_EDGE_URL.format(species),
-                                PSS_GENE_NETWORK_NODE_URL.format(species),
+                                pss_url("gene-network", "edges", base_url, species=species),
+                                pss_url("gene-network", "nodes", base_url, species=species),
                                 edge_key="reaction_id", network=GENE_NETWORK,
                                 node_list_columns=_PSS_GENE_CLUSTER_COLUMNS)
     g.graph["species"] = species
@@ -212,6 +220,189 @@ pss_gene_network_to_networkx.__doc__ = ''' Load a PSS gene network export (one s
         Species code of the gene network (default ``"ath"``, see the SKM translations): for
         the default file names and the download. Stored in ``g.graph["species"]``.
 '''
+
+
+def download_pss(path, format, file, reactions=None, pathways=None, species=None, model_fixes=False,
+                 base_url=SKM_URL, access="public", release="live", overwrite=False):
+    '''Download any PSS export file, of all of PSS or of a selection of reactions or pathways.
+
+    For the files the loaders don't read, e.g. a model (SBML, SBML-qual, TabularQual, BoolNet) of
+    a reaction selection, and for downloads from another SKM web app (`base_url`). The file gets
+    a provenance record, ``<path>.json`` (see :func:`skm_tools.utils.download`), which also lists
+    the reactions or pathways of the selection.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        Where to save the file. Give each selection its own name: an existing file is kept
+        (unless `overwrite`), whatever selection it was made for.
+    format, file : str
+        The pss-export format and its file, e.g. ``"tabularqual"``, ``"model"``; see
+        :func:`skm_tools.skm_download_urls.pss_url`.
+    reactions, pathways : str or iterable of str, optional
+        Export only these reactions (ids) or pathways; reactions win if both are given.
+    species : str, optional
+        Species code, for the gene networks.
+    model_fixes : bool
+        The model-fixes variant of a model export.
+    base_url : str
+        The SKM web app (default https://skm.nib.si), e.g. ``"http://localhost:5000"``.
+    access, release : str
+        Default ``"public"``, ``"live"``.
+    overwrite : bool
+        Download even if `path` exists.
+
+    Returns
+    -------
+    pathlib.Path
+        `path`.
+    '''
+    path = Path(path)
+    # sorted, so that a selection always has the same URL (as recorded in the provenance)
+    selection = ({"reactions": sorted(as_list(reactions))} if reactions
+                 else {"pathways": sorted(as_list(pathways))} if pathways else {})
+    url = pss_url(format, file, base_url, access=access, release=release, species=species,
+                  model_fixes=model_fixes, **selection)
+    if overwrite or not path.exists():
+        download(url, path, **selection)
+    else:
+        download_if_missing(path, url)
+    return path
+
+
+EXPORT_FILE_EXTENSIONS = {
+    ("sbml", "model"): "xml",
+    ("tabularqual", "model"): "xlsx",
+    ("sbgn", "map"): "sbgn", ("sbgn-newt", "map"): "sbgn",
+    ("boolnet", "model"): "bnet", ("boolnet", "nodes"): "tsv",
+    ("reaction-graph", "edges"): "tsv", ("reaction-graph", "nodes"): "tsv",
+    ("reaction-graph-json", "graph"): "json",
+    ("interaction-network", "edges"): "tsv", ("interaction-network", "nodes"): "tsv",
+    ("gene-network", "edges"): "tsv", ("gene-network", "nodes"): "tsv",
+    ("faidare", "entries"): "json",
+}
+'''(format, file) -> extension of the pss-export files (as in ``pss_export.formats``).'''
+
+SELECTION_FOLDER = "selection-{}"
+'''The folder of a reaction selection's files in a data folder (:func:`fetch_pss_model`), by its key.'''
+ALL_FOLDER = "all"
+'''The folder of the files of all of PSS (e.g. the interaction network) in a data folder.'''
+
+
+def selection_key(reactions, length=8):
+    '''A short key for a selection of reactions: the start of the SHA-256 of the sorted ids.
+
+    The same selection always gets the same key, whatever the order of `reactions`.
+
+    >>> selection_key(["rx00475", "rx00474"]) == selection_key(["rx00474", "rx00475"])
+    True
+    '''
+    return hashlib.sha256("|".join(sorted(as_list(reactions))).encode()).hexdigest()[:length]
+
+
+def export_file_path(folder, format, file, species=None, model_fixes=False, extension=None):
+    '''The path of a PSS export file in an export folder, as pss-export's ``export_to_folder``
+    writes it and as the web app serves it: ``<folder>/<format>[/<species>]/<file>[-with-model-fixes].<ext>``.
+
+    Parameters
+    ----------
+    folder : str or pathlib.Path
+    format, file : str
+        The pss-export format and its file, e.g. ``"tabularqual"``, ``"model"``.
+    species : str, optional
+        For the gene network.
+    model_fixes : bool
+        The model-fixes variant.
+    extension : str, optional
+        If not that of :data:`EXPORT_FILE_EXTENSIONS`.
+
+    Examples
+    --------
+    >>> export_file_path("data", "tabularqual", "model", model_fixes=True).as_posix()
+    'data/tabularqual/model-with-model-fixes.xlsx'
+    '''
+    if extension is None:
+        if (format, file) not in EXPORT_FILE_EXTENSIONS:
+            raise ValueError(f"No known extension for file {file!r} of format {format!r}: give one")
+        extension = EXPORT_FILE_EXTENSIONS[(format, file)]
+    path = Path(folder) / format
+    if species:
+        path = path / species
+    return path / f"{file}{MODEL_FIXES_SUFFIX if model_fixes else ''}.{extension.lstrip('.')}"
+
+
+def fetch_pss_model(reactions, data_dir, format="tabularqual", model_fixes=True, base_url=SKM_URL,
+                    network=True, overwrite=False):
+    '''The model of a selection of PSS reactions, and the interaction network, downloaded if missing.
+
+    The files are kept in the layout of pss-export's ``export_to_folder`` (and of the web app's
+    download URLs, see :func:`export_file_path`), one folder per selection, named by its key
+    (:func:`selection_key`), and one for all of PSS::
+
+        <data_dir>/selection-<key>/tabularqual/model-with-model-fixes.xlsx
+        <data_dir>/all/interaction-network/edges.tsv, nodes.tsv
+
+    So a selection is downloaded once, several selections share `data_dir`, and a local
+    pss-export run (``export_to_folder(f"{data_dir}/selection-{key}", ...)``, and
+    ``export_to_folder(f"{data_dir}/all", ["interaction-network"])``) makes a folder this reads.
+
+    The source is an SKM web app (`base_url`: skm.nib.si by default, or e.g. a local one at
+    ``http://localhost:5000``), or, with ``base_url=None``, such a local folder; then a missing
+    file is an error, not a download, and a warning is logged if the model's provenance record
+    lists other reactions than `reactions`. :func:`skm_tools.utils.read_provenance` reads the
+    records of both: a download's ``<file>.json``, and pss-export's RO-Crate
+    (``ro-crate-metadata.json`` of the folder; up to pss-export 0.5, ``provenance[-with-model-fixes].json``).
+
+    Parameters
+    ----------
+    reactions : str or iterable of str
+        The reaction ids of the selection.
+    data_dir : str or pathlib.Path
+        The data folder, one per source.
+    format : str
+        The pss-export model format (default ``"tabularqual"``; also ``"sbml"``, ``"boolnet"``).
+    model_fixes : bool
+        The model-fixes variant (default True).
+    base_url : str or None
+        The SKM web app to download from; None: don't download.
+    network : bool
+        Also the interaction network (default True).
+    overwrite : bool
+        Download again even if the files exist.
+
+    Returns
+    -------
+    dict
+        Paths: ``"model"``; with `network`, ``"edges"`` and ``"nodes"`` of the
+        interaction network (for :func:`pss_interaction_network_to_networkx`).
+
+    Raises
+    ------
+    FileNotFoundError
+        With ``base_url=None``, if a file is missing.
+    '''
+    data_dir = Path(data_dir)
+    selection = data_dir / SELECTION_FOLDER.format(selection_key(reactions))
+    files = {"model": export_file_path(selection, format, "model", model_fixes=model_fixes)}
+    if network:
+        for part in ("edges", "nodes"):
+            files[part] = export_file_path(data_dir / ALL_FOLDER, "interaction-network", part)
+    if base_url is None:
+        missing = [str(p) for p in files.values() if not p.exists()]
+        if missing:
+            raise FileNotFoundError(f"Missing PSS files (base_url=None: no download): {', '.join(missing)}")
+        recorded = (read_provenance(files["model"]) or {}).get("reactions")
+        if recorded is not None and set(recorded) != set(as_list(reactions)):
+            logger.warning("%s was made for other reactions: not exported %s, not asked for %s", files["model"],
+                           sorted(set(as_list(reactions)) - set(recorded)) or "none",
+                           sorted(set(recorded) - set(as_list(reactions))) or "none")
+    else:
+        download_pss(files["model"], format, "model", reactions=reactions, model_fixes=model_fixes,
+                     base_url=base_url, overwrite=overwrite)
+        if network:
+            for part in ("edges", "nodes"):
+                download_pss(files[part], "interaction-network", part, base_url=base_url, overwrite=overwrite)
+    return files
 
 
 # ---------------------------------------------------------------------------
@@ -943,6 +1134,79 @@ def metabolite_enzymes(g):
                 rows.append((u, v, role[a["target_role"]], rx, g.nodes[v]["node_type"]))
     return (pd.DataFrame(rows, columns=["enzyme", "metabolite", "role", "reaction_id", "metabolite_type"])
             .drop_duplicates().reset_index(drop=True))
+
+
+def node_genes(g, nodes=None, species="ath"):
+    '''The genes of PSS nodes (functional clusters), one row per node and gene.
+
+    Parameters
+    ----------
+    g : networkx.Graph
+        PSS interaction network (or reaction graph): the genes are in ``<species>_homologues``.
+    nodes : node or iterable of nodes, optional
+        Default: every node. Nodes not in `g` are left out, with a warning; nodes without
+        genes of `species` (metabolites, complexes, ...) have no rows.
+    species : str
+        Species code (default ``"ath"``).
+
+    Returns
+    -------
+    pandas.DataFrame
+        Columns ``node``, ``display_label``, ``gene``, in the order of `nodes`.
+
+    Examples
+    --------
+    >>> import networkx as nx
+    >>> g = nx.MultiDiGraph()
+    >>> g.add_node("PYL[fc00313]", display_label="PYL", ath_homologues=["AT4G17870", "AT5G46790"])
+    >>> g.add_node("ABA", display_label="ABA", ath_homologues=None)
+    >>> node_genes(g)["gene"].tolist()
+    ['AT4G17870', 'AT5G46790']
+    '''
+    nodes = list(g) if nodes is None else resolve_nodes(g, nodes)[0]
+    attribute = f"{species}_homologues"
+    rows = [(n, g.nodes[n].get("display_label"), gene)
+            for n in nodes for gene in as_list(g.nodes[n].get(attribute)) or []]
+    return pd.DataFrame(rows, columns=["node", "display_label", "gene"])
+
+
+EXPRESSION_REACTION_TYPES = ("transcriptional/translational activation",
+                             "transcriptional/translational repression")
+'''The PSS reaction types that change the amount of a transcript or protein by regulating its expression.'''
+
+
+def regulators(g, nodes=None, reaction_types=EXPRESSION_REACTION_TYPES):
+    '''The regulators of PSS nodes through reactions of some types, by default expression
+    (transcriptional/translational activation or repression).
+
+    E.g. to find nodes whose transcripts respond in an experiment, but that nothing in PSS
+    regulates at the transcript level: those without rows here.
+
+    Parameters
+    ----------
+    g : networkx.Graph
+        PSS interaction network or gene network (edges with ``reaction_type``; after
+        :func:`simplify_pss` a list, which matches if it has one of the types).
+    nodes : node or iterable of nodes, optional
+        The regulated nodes (default: every node). Nodes not in `g` are left out, with a warning.
+    reaction_types : str or iterable of str, optional
+        Reaction types (default :data:`EXPRESSION_REACTION_TYPES`); None: every reaction.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per edge into the nodes: ``node``, ``display_label``, ``regulator``,
+        ``regulator_label``, ``interaction``, ``reaction_id``, ``reaction_type``.
+    '''
+    from .utils import has_value
+
+    nodes = list(g) if nodes is None else resolve_nodes(g, nodes)[0]
+    label = lambda n: g.nodes[n].get("display_label", n)
+    rows = [(v, label(v), u, label(u), d.get("interaction"), d.get("reaction_id"), d.get("reaction_type"))
+            for v in nodes for u, _, d in g.in_edges(v, data=True)
+            if reaction_types is None or has_value(d, "reaction_type", reaction_types)]
+    return pd.DataFrame(rows, columns=["node", "display_label", "regulator", "regulator_label", "interaction",
+                                       "reaction_id", "reaction_type"])
 
 
 def pathway_gene_sets(g, attribute="all_pathways", genes_only=True):
