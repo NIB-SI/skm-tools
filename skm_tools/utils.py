@@ -11,6 +11,7 @@ import shutil
 import tempfile
 from collections.abc import Iterable
 from pathlib import Path
+from urllib.parse import unquote
 from urllib.request import urlopen
 
 import networkx as nx
@@ -340,12 +341,23 @@ def write_provenance(path, origin, **extra):
 def read_provenance(path):
     '''The provenance record of a file, or None if it has none.
 
-    The record is ``<path>.json`` (see :func:`write_provenance`, :func:`download`), or else the
-    record pss-export's ``export_to_folder`` writes for the files of a format,
-    ``provenance[-with-model-fixes].json`` in the same folder, if it lists the file. A
-    pss-export record keeps its keys and gets those of :func:`write_provenance` too, so both
-    kinds can be shown alike: ``file`` (this file's name), ``origin`` (``"pss-export <version>,
-    <database>"``), ``date`` (``exported``) and ``sha256`` (this file's entry in ``files``).
+    Looked for, in this order:
+
+    1. ``<path>.json``, the record of :func:`write_provenance` (e.g. of a :func:`download`);
+    2. ``provenance[-with-model-fixes].json`` in the same folder, the per-format record of
+       pss-export's ``export_to_folder`` up to version 0.5, if it lists the file;
+    3. the nearest RO-Crate above the file, ``ro-crate-metadata.json`` (pss-export's
+       ``export_to_folder`` since 0.6), if it has an entity for the file.
+
+    The records of pss-export keep their own keys and get those of :func:`write_provenance`
+    too, so all kinds can be shown alike: ``file``, ``origin`` (``"pss-export <version>[,
+    <database>]"``), ``date`` (the export time), ``sha256`` and ``note``. From an RO-Crate,
+    ``file`` is the path within the crate and ``note`` the dataset's
+    ``disambiguatingDescription``; the record also has ``crate`` (the crate's metadata file),
+    the dataset's ``name``, ``description``, ``version`` and ``license``, the file's
+    ``file_description``, ``encodingFormat`` and ``contentSize``, the export's description
+    (``export``), and its selection: ``access``, ``species``, ``species_match`` and
+    ``reactions`` or ``pathways`` (lists; neither: all of PSS).
     '''
     path = Path(path)
     record = provenance_path(path)
@@ -364,7 +376,51 @@ def read_provenance(path):
                 if v is not None:
                     data.setdefault(k, v)
             return data
-    return None
+    return _read_ro_crate_record(path)
+
+
+RO_CRATE_METADATA = "ro-crate-metadata.json"
+
+
+def _ids(value):
+    '''The @ids of a JSON-LD reference or list of references.'''
+    values = value if isinstance(value, list) else [value] if value else []
+    return [v["@id"] if isinstance(v, dict) else v for v in values]
+
+
+def _read_ro_crate_record(path):
+    '''The record of a file from the nearest RO-Crate above it (see :func:`read_provenance`).'''
+    path = Path(path).resolve()
+    crate = next((d / RO_CRATE_METADATA for d in path.parents if (d / RO_CRATE_METADATA).is_file()), None)
+    if crate is None:
+        return None
+    graph = {e.get("@id"): e for e in json.loads(crate.read_text()).get("@graph", [])}
+    file_id = path.relative_to(crate.parent).as_posix()
+    entity = graph.get(file_id) or next((e for i, e in graph.items() if i and unquote(i) == file_id), None)
+    if entity is None:
+        return None
+    root = graph.get("./", {})
+    action = next((graph[i] for i in _ids(root.get("mentions")) if i in graph), None) or next(
+        (e for e in graph.values() if "CreateAction" in _ids(e.get("@type")) and file_id in
+         [unquote(i) for i in _ids(e.get("result"))]), {})
+    tool = next((graph[i] for i in _ids(action.get("instrument")) if i in graph), {})
+    version = tool.get("softwareVersion") or tool.get("version")
+    record = {"file": file_id, "origin": " ".join(str(x) for x in (tool.get("name") or "pss-export", version) if x),
+              "date": root.get("datePublished") or action.get("endTime"), "sha256": entity.get("sha256"),
+              "note": root.get("disambiguatingDescription"), "crate": str(crate), "name": root.get("name"), "description": root.get("description"),
+              "version": root.get("version"), "license": next(iter(_ids(root.get("license"))), None),
+              "file_description": entity.get("description"), "encodingFormat": entity.get("encodingFormat"),
+              "contentSize": entity.get("contentSize"), "export": action.get("description")}
+    # the selection: PropertyValues among the export's objects (a single value is not in a list);
+    # no reactions or pathways: all of PSS
+    for i in _ids(action.get("object")):
+        prop = graph.get(i) or {}
+        if "PropertyValue" in _ids(prop.get("@type")) and prop.get("name") and prop.get("value") is not None:
+            value = prop["value"]
+            if prop["name"] in ("reactions", "pathways"):
+                value = value if isinstance(value, list) else [value]
+            record[prop["name"]] = value
+    return {k: v for k, v in record.items() if v is not None}
 
 
 def contrast_color(color):

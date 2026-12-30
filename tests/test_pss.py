@@ -1220,3 +1220,19 @@ class TestFetchPssModel:
         self._local(tmp_path, ["rx1", "rx2"], ["rx1"])
         fetch_pss_model(["rx1", "rx2"], tmp_path, base_url=None)
         assert "other reactions" in caplog.text and "rx2" in caplog.text
+
+
+def test_fetch_pss_model_ro_crate_reactions(tmp_path, caplog):
+    import json
+    from skm_tools.pss import fetch_pss_model, selection_key
+    folder = tmp_path / f"selection-{selection_key(['rx1', 'rx2'])}"
+    model = folder / "tabularqual" / "model-with-model-fixes.xlsx"
+    model.parent.mkdir(parents=True)
+    model.write_text("x")
+    (folder / "ro-crate-metadata.json").write_text(json.dumps({"@graph": [
+        {"@id": "./", "mentions": {"@id": "#export"}},
+        {"@id": "#export", "@type": "CreateAction", "object": [{"@id": "#selection-reactions"}]},
+        {"@id": "#selection-reactions", "@type": "PropertyValue", "name": "reactions", "value": "rx1"},
+        {"@id": "tabularqual/model-with-model-fixes.xlsx", "@type": "File", "sha256": "s"}]}))
+    fetch_pss_model(["rx1", "rx2"], tmp_path, base_url=None, network=False)
+    assert "other reactions" in caplog.text and "rx2" in caplog.text

@@ -167,3 +167,57 @@ def test_read_provenance_of_pss_export_folder_common_keys(tmp_path):
         "file": "edges.tsv", "origin": "pss-export 0.5.0, bolt://localhost:7687", "date": "2026-12-29T10:00:00",
         "sha256": "e", "note": "dev DB"}
     assert record["pss_export_version"] == "0.5.0" and len(record["files"]) == 2
+
+
+def _write_crate(folder, files, note="Provisional.", selection=(("access", "public"), ("species", "ath"),
+                                                                ("reactions", ["rx1", "rx2"]))):
+    import json
+    props = [{"@id": f"#selection-{k}", "@type": "PropertyValue", "name": k, "value": v} for k, v in selection]
+    graph = props + [
+        {"@id": "ro-crate-metadata.json", "@type": "CreativeWork", "about": {"@id": "./"}},
+        {"@id": "./", "@type": "Dataset", "datePublished": "2026-12-29T15:51:42Z", "description": "Model exported.",
+         **({"disambiguatingDescription": note} if note else {}),
+         "name": "PSS (public)", "version": "test-1", "license": {"@id": "https://creativecommons.org/licenses/by-nc/4.0/"},
+         "hasPart": [{"@id": f} for f in files], "mentions": {"@id": "#export"}},
+        {"@id": "https://github.com/NIB-SI/skm-pss-export", "@type": "SoftwareApplication", "name": "pss-export",
+         "softwareVersion": "0.6.0", "version": "0.6.0"},
+        {"@id": "#export", "@type": "CreateAction", "description": "access: free text, not parsed",
+         "endTime": "2026-12-29T15:51:43Z", "object": [{"@id": "https://skm.nib.si"}] + [{"@id": p["@id"]} for p in props],
+         "instrument": {"@id": "https://github.com/NIB-SI/skm-pss-export"}, "result": [{"@id": f} for f in files]},
+    ] + [{"@id": f, "@type": "File", "sha256": f"sha-{f}", "description": "model", "contentSize": "3",
+          "encodingFormat": "text/plain"} for f in files]
+    folder.mkdir(parents=True, exist_ok=True)
+    for f in files:
+        (folder / f).parent.mkdir(parents=True, exist_ok=True)
+        (folder / f).write_text("x")
+    (folder / "ro-crate-metadata.json").write_text(json.dumps({"@context": "https://w3id.org/ro/crate/1.3/context",
+                                                               "@graph": graph}))
+
+
+def test_read_provenance_of_ro_crate(tmp_path):
+    from skm_tools.utils import read_provenance
+    _write_crate(tmp_path / "sel", ["tabularqual/model-with-model-fixes.xlsx", "gene-network/ath/edges.tsv"])
+    record = read_provenance(tmp_path / "sel" / "tabularqual" / "model-with-model-fixes.xlsx")
+    assert {k: record[k] for k in ("file", "origin", "date", "sha256")} == {
+        "file": "tabularqual/model-with-model-fixes.xlsx", "origin": "pss-export 0.6.0",
+        "date": "2026-12-29T15:51:42Z", "sha256": "sha-tabularqual/model-with-model-fixes.xlsx"}
+    assert record["reactions"] == ["rx1", "rx2"] and record["access"] == "public" and record["species"] == "ath"
+    assert record["note"] == "Provisional."
+    assert record["version"] == "test-1" and record["license"].startswith("https://creativecommons.org")
+    assert record["crate"].endswith("sel/ro-crate-metadata.json")
+    # two levels below the crate
+    assert read_provenance(tmp_path / "sel" / "gene-network" / "ath" / "edges.tsv")["file"] == "gene-network/ath/edges.tsv"
+
+
+def test_read_provenance_of_ro_crate_unlisted_and_all(tmp_path):
+    from skm_tools.utils import read_provenance, write_provenance
+    _write_crate(tmp_path / "all", ["interaction-network/edges.tsv"], note=None, selection=(("access", "public"),))
+    (tmp_path / "all" / "interaction-network" / "other.tsv").write_text("x")
+    assert read_provenance(tmp_path / "all" / "interaction-network" / "other.tsv") is None
+    record = read_provenance(tmp_path / "all" / "interaction-network" / "edges.tsv")
+    assert "reactions" not in record and "note" not in record       # all of PSS, no note
+    _write_crate(tmp_path / "one", ["m.xlsx"], selection=(("reactions", "rx00474"),))
+    assert read_provenance(tmp_path / "one" / "m.xlsx")["reactions"] == ["rx00474"]   # a single value
+    assert read_provenance(tmp_path / "elsewhere.tsv") is None
+    write_provenance(tmp_path / "all" / "interaction-network" / "edges.tsv", "download")   # own record first
+    assert read_provenance(tmp_path / "all" / "interaction-network" / "edges.tsv")["origin"] == "download"

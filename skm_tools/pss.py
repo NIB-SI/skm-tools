@@ -350,7 +350,8 @@ def fetch_pss_model(reactions, data_dir, format="tabularqual", model_fixes=True,
     ``http://localhost:5000``), or, with ``base_url=None``, such a local folder; then a missing
     file is an error, not a download, and a warning is logged if the model's provenance record
     lists other reactions than `reactions`. :func:`skm_tools.utils.read_provenance` reads the
-    records of both: a download's ``<file>.json``, pss-export's ``provenance[-with-model-fixes].json``.
+    records of both: a download's ``<file>.json``, and pss-export's RO-Crate
+    (``ro-crate-metadata.json`` of the folder; up to pss-export 0.5, ``provenance[-with-model-fixes].json``).
 
     Parameters
     ----------
