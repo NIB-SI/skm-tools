@@ -200,7 +200,7 @@ def test_read_provenance_of_ro_crate(tmp_path):
     record = read_provenance(tmp_path / "sel" / "tabularqual" / "model-with-model-fixes.xlsx")
     assert {k: record[k] for k in ("file", "origin", "date", "sha256")} == {
         "file": "tabularqual/model-with-model-fixes.xlsx", "origin": "pss-export 0.6.0",
-        "date": "2026-12-29T15:51:42Z", "sha256": "sha-tabularqual/model-with-model-fixes.xlsx"}
+        "date": "2026-12-29T15:51:43Z", "sha256": "sha-tabularqual/model-with-model-fixes.xlsx"}
     assert record["reactions"] == ["rx1", "rx2"] and record["access"] == "public" and record["species"] == "ath"
     assert record["note"] == "Provisional."
     assert record["version"] == "test-1" and record["license"].startswith("https://creativecommons.org")
@@ -221,3 +221,36 @@ def test_read_provenance_of_ro_crate_unlisted_and_all(tmp_path):
     assert read_provenance(tmp_path / "elsewhere.tsv") is None
     write_provenance(tmp_path / "all" / "interaction-network" / "edges.tsv", "download")   # own record first
     assert read_provenance(tmp_path / "all" / "interaction-network" / "edges.tsv")["origin"] == "download"
+
+
+def test_read_provenance_of_ro_crate_several_runs(tmp_path):
+    # as pss-export's write_crate with several runs: one CreateAction each, no singleton arrays
+    import json
+    from skm_tools.utils import read_provenance
+    files = {"#export-1": ["tabularqual/model.xlsx", "interaction-network/edges.tsv"],
+             "#export-2": ["gene-network/ath/edges.tsv"]}
+    graph = [{"@id": "./", "@type": "Dataset", "datePublished": "2026-12-30T15:53:21Z",
+              "disambiguatingDescription": "Live export.", "mentions": [{"@id": a} for a in files]},
+             {"@id": "https://github.com/NIB-SI/skm-pss-export", "@type": "SoftwareApplication",
+              "name": "pss-export", "softwareVersion": "0.6.0"},
+             {"@id": "#export-1-access", "@type": "PropertyValue", "name": "access", "value": "public"},
+             {"@id": "#export-2-species", "@type": "PropertyValue", "name": "species", "value": "ath"},
+             {"@id": "#export-1", "@type": "CreateAction", "endTime": "2026-12-30T15:53:17Z",
+              "instrument": {"@id": "https://github.com/NIB-SI/skm-pss-export"}, "object": {"@id": "#export-1-access"},
+              "result": [{"@id": f} for f in files["#export-1"]]},
+             {"@id": "#export-2", "@type": "CreateAction", "endTime": "2026-12-30T15:53:20Z",
+              "instrument": {"@id": "https://github.com/NIB-SI/skm-pss-export"}, "object": {"@id": "#export-2-species"},
+              "result": {"@id": files["#export-2"][0]}}]
+    for f in files["#export-1"] + files["#export-2"] + ["orphan.tsv"]:
+        graph.append({"@id": f, "@type": "File", "sha256": f"sha-{f}"})
+        (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / f).write_text("x")
+    (tmp_path / "ro-crate-metadata.json").write_text(json.dumps({"@graph": graph}))
+    gene = read_provenance(tmp_path / "gene-network" / "ath" / "edges.tsv")
+    assert (gene["date"], gene["species"], gene["note"]) == ("2026-12-30T15:53:20Z", "ath", "Live export.")
+    assert "access" not in gene
+    model = read_provenance(tmp_path / "tabularqual" / "model.xlsx")
+    assert (model["date"], model["access"], model["origin"]) == ("2026-12-30T15:53:17Z", "public", "pss-export 0.6.0")
+    assert "species" not in model
+    orphan = read_provenance(tmp_path / "orphan.tsv")     # in no run's result, several runs: no export details
+    assert orphan["date"] == "2026-12-30T15:53:21Z" and "origin" in orphan and "access" not in orphan

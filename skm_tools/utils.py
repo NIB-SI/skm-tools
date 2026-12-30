@@ -353,7 +353,9 @@ def read_provenance(path):
     too, so all kinds can be shown alike: ``file``, ``origin`` (``"pss-export <version>[,
     <database>]"``), ``date`` (the export time), ``sha256`` and ``note``. From an RO-Crate,
     ``file`` is the path within the crate and ``note`` the dataset's
-    ``disambiguatingDescription``; the record also has ``crate`` (the crate's metadata file),
+    ``disambiguatingDescription``, ``date`` the end of the export that made the file (of
+    several, the one whose results list it) or else the dataset's ``datePublished``; the record
+    also has ``crate`` (the crate's metadata file),
     the dataset's ``name``, ``description``, ``version`` and ``license``, the file's
     ``file_description``, ``encodingFormat`` and ``contentSize``, the export's description
     (``export``), and its selection: ``access``, ``species``, ``species_match`` and
@@ -400,13 +402,17 @@ def _read_ro_crate_record(path):
     if entity is None:
         return None
     root = graph.get("./", {})
-    action = next((graph[i] for i in _ids(root.get("mentions")) if i in graph), None) or next(
-        (e for e in graph.values() if "CreateAction" in _ids(e.get("@type")) and file_id in
-         [unquote(i) for i in _ids(e.get("result"))]), {})
+    # the export that made the file (a crate can describe several, e.g. one per species collection);
+    # else the only one the dataset mentions
+    action = next((e for e in graph.values() if "CreateAction" in _ids(e.get("@type")) and file_id in
+                   [unquote(i) for i in _ids(e.get("result"))]), None)
+    if action is None:
+        mentioned = [graph[i] for i in _ids(root.get("mentions")) if i in graph]
+        action = mentioned[0] if len(mentioned) == 1 else {}
     tool = next((graph[i] for i in _ids(action.get("instrument")) if i in graph), {})
     version = tool.get("softwareVersion") or tool.get("version")
     record = {"file": file_id, "origin": " ".join(str(x) for x in (tool.get("name") or "pss-export", version) if x),
-              "date": root.get("datePublished") or action.get("endTime"), "sha256": entity.get("sha256"),
+              "date": action.get("endTime") or root.get("datePublished"), "sha256": entity.get("sha256"),
               "note": root.get("disambiguatingDescription"), "crate": str(crate), "name": root.get("name"), "description": root.get("description"),
               "version": root.get("version"), "license": next(iter(_ids(root.get("license"))), None),
               "file_description": entity.get("description"), "encodingFormat": entity.get("encodingFormat"),
